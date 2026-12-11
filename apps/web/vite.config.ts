@@ -1,0 +1,53 @@
+/// <reference types="vitest/config" />
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+
+// PWA: a atualização é controlada (registerType "prompt"): a versão nova fica esperando
+// e o app mostra "Nova versão disponível" para a pessoa recarregar quando quiser.
+export default defineConfig({
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: 'prompt',
+      injectRegister: false,
+      includeAssets: ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'termos.html', 'privacidade.html', 'legal.css'],
+      manifest: {
+        id: '/',
+        name: 'GagSplit',
+        short_name: 'GagSplit',
+        description: 'Divida as contas, não a amizade. Dívida paga. Diva plena.',
+        lang: 'pt-BR',
+        dir: 'ltr',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#000000',
+        theme_color: '#000000',
+        categories: ['finance', 'lifestyle', 'social'],
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // Alfabetos que o app não usa ficam fora do cache offline (o navegador só os baixa se precisar)
+        globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-wght-*.woff2'],
+        navigateFallback: '/index.html',
+        // /__/ são as rotas do Firebase (login com Google); as páginas legais abrem como estão
+        navigateFallbackDenylist: [/^\/__\//, /^\/(termos|privacidade)\.html$/],
+        cleanupOutdatedCaches: true,
+      },
+    }),
+  ],
+  // Sem sourcemaps no ar: o código é "todos os direitos reservados"
+  build: { target: 'es2022', sourcemap: false },
+  test: {
+    environment: 'jsdom',
+    include: ['test/**/*.test.{ts,tsx}'],
+  },
+});

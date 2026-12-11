@@ -1,0 +1,139 @@
+/* GagSplit · tokens do design system.
+   Paleta oficial: Ultra Violet #6A0DAD, Neon Magenta #FF007F, Metallic Gold #FFD700, Absolute Black #000, Deep Charcoal #121212.
+   Contraste (WCAG) medido sobre o preto: o violeta oficial dá 2,3:1, então texto e ícones violeta usam --violet-300;
+   o violeta oficial fica para preenchimentos (com texto branco, 9,2:1). Texto sobre magenta é preto (5,6:1).
+   O dourado é reservado para conquistas, quitações e sucesso. */
+:root {
+  /* Marca */
+  --violet-900: #2a0547;
+  --violet-700: #4b0a7d;
+  --violet: #6a0dad;          /* oficial: preenchimentos, navegação ativa, marca */
+  --violet-300: #b57bff;      /* texto/ícone violeta: 7,2:1 no preto, 6,5:1 no chumbo */
+  --magenta: #ff007f;         /* oficial: ação, cobrança, urgência */
+  --magenta-600: #d6006b;     /* hover/pressionado */
+  --magenta-300: #ff5fae;     /* texto magenta pequeno sobre fundo escuro */
+  --gold: #ffd700;            /* oficial: quitado, conquista, celebração */
+  --gold-300: #ffe766;
+
+  /* Superfícies (tema escuro, padrão) */
+  --bg: #000000;              /* oficial */
+  --surface: #121212;         /* oficial: cards, modais, painéis */
+  --surface-2: #1c1c1f;       /* campos, cards dentro de cards */
+  --surface-3: #26262b;       /* hover de linhas, chips */
+  --line: #2c2c33;
+  --line-strong: #3d3d46;
+
+  /* Texto */
+  --ink: #f5f3f7;
+  --ink-2: #c9c4d1;           /* secundário (11:1 no chumbo) */
+  --mute: #8f8899;            /* terciário (5,5:1 no chumbo) */
+  --on-magenta: #000000;
+  --on-violet: #ffffff;
+  --on-gold: #000000;
+
+  /* Estados (erro não é magenta: magenta é ação) */
+  --danger: #ff5c5c;
+  --danger-bg: #2a0d0f;
+  --warn: #ffb547;
+  --ok: var(--gold);
+  --info: var(--violet-300);
+
+  /* Saldos: você recebe (dourado = dinheiro voltando) / você deve (magenta = cobrança) / zerado */
+  --owed: var(--gold);
+  --owe: var(--magenta-300);
+  --settled: var(--mute);
+
+  /* Gradientes (com moderação: marca, destaque do saldo, botão central) */
+  --grad-brand: linear-gradient(135deg, #6a0dad 0%, #b0109a 55%, #ff007f 100%);
+  --grad-glow: radial-gradient(120% 90% at 20% 0%, rgba(106, 13, 173, .35) 0%, rgba(0, 0, 0, 0) 60%);
+  --grad-gold: linear-gradient(135deg, #ffe766 0%, #ffd700 50%, #c9a400 100%);
+
+  /* Tipografia */
+  --font-display: 'Sora Variable', 'Sora', system-ui, sans-serif;
+  --font-body: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+  --fs-3xl: 36px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fw-black: 800;
+
+  /* Espaço (base 4) */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+
+  /* Forma */
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+  --r-full: 999px;
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .45);
+  --shadow-pop: 0 20px 60px rgba(0, 0, 0, .7);
+  --glow-magenta: 0 0 0 1px rgba(255, 0, 127, .35), 0 8px 28px rgba(255, 0, 127, .28);
+  --glow-gold: 0 0 0 1px rgba(255, 215, 0, .4), 0 8px 28px rgba(255, 215, 0, .25);
+  --focus: 0 0 0 3px #000, 0 0 0 5px var(--violet-300);
+
+  /* Movimento */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --t-fast: 120ms;
+  --t-med: 220ms;
+  --t-slow: 420ms;
+
+  /* Layout */
+  --nav-h: 68px;
+  --side-w: 248px;
+  --content-max: 720px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* Camadas */
+  --z-nav: 20;
+  --z-sheet: 40;
+  --z-toast: 60;
+  --z-confetti: 80;
+
+  color-scheme: dark;
+}
+
+/* Movimento reduzido: pelo sistema ou pela preferência do app (data-motion="reduced") */
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-med: 0ms; --t-slow: 0ms; }
+}
+:root[data-motion='reduced'] { --t-fast: 0ms; --t-med: 0ms; --t-slow: 0ms; }
+
+/* Tema claro (preparado; ainda não exposto nas configurações) */
+:root[data-theme='light'] {
+  --bg: #faf8fc;
+  --surface: #ffffff;
+  --surface-2: #f3eff7;
+  --surface-3: #e9e3f0;
+  --line: #e4dcec;
+  --line-strong: #cfc3dc;
+  --ink: #160a22;
+  --ink-2: #4a3d57;
+  --mute: #6d6378;
+  --violet-300: #6a0dad;
+  --magenta-300: #c2005f;
+  --owed: #8a6d00;
+  --owe: #c2005f;
+  --danger: #c62828;
+  --danger-bg: #fdecec;
+  --focus: 0 0 0 3px #fff, 0 0 0 5px var(--violet);
+  --shadow-1: 0 1px 2px rgba(22, 10, 34, .06), 0 8px 24px rgba(22, 10, 34, .08);
+  color-scheme: light;
+}
