@@ -7,7 +7,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch, type Timestamp, type WriteBatch,
+  collection, collectionGroup, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch, type Timestamp, type WriteBatch,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@gagsplit/domain';
 import { auth, db, functions, setSharedDevice, wipeLocalData } from './firebase';
 import { isCancel } from './authCopy';
+import { clearOutbox } from './outbox';
 
 export interface UserDoc {
   name: string;
@@ -86,6 +87,10 @@ export async function checkVerified(): Promise<boolean> {
 
 /** Sair: apaga o cache local de dados (aparelhos compartilhados) e recarrega limpo. */
 export async function logout() {
+  // Este aparelho para de receber o push desta conta (importante em aparelho compartilhado)
+  if (auth.currentUser && localStorage.getItem('gs.pushDevice')) {
+    await import('./push').then(m => m.disablePush(auth.currentUser!)).catch(e => console.warn(e));
+  }
   await signOut(auth);
   await wipeLocalData();
   location.assign('/');
@@ -256,7 +261,10 @@ function plain(v: unknown): unknown {
  */
 export async function exportData(u: User, data: UserDoc | null, now = new Date()) {
   const all = async (q: Parameters<typeof getDocs>[0]) => (await getDocs(q)).docs.map(d => ({ id: d.id, ...(plain(d.data()) as object) }));
-  const [friends, sent, received, groups, pastGroups, balances, expenses] = await Promise.all([
+  // Comprovantes e comentários vêm de todas as despesas (consulta por coleção); o id da despesa sai do caminho
+  const mineIn = async (name: 'receipts' | 'comments') => (await getDocs(query(collectionGroup(db, name), where('by', '==', u.uid))))
+    .docs.map(d => ({ id: d.id, expenseId: d.ref.parent.parent?.id ?? null, ...(plain(d.data()) as object) }));
+  const [friends, sent, received, groups, pastGroups, balances, expenses, recurrences, receipts, comments, notifications, devices, pub] = await Promise.all([
     all(collection(db, 'users', u.uid, 'friends')),
     all(query(collection(db, 'friendRequests'), where('from', '==', u.uid))),
     all(query(collection(db, 'friendRequests'), where('to', '==', u.uid))),
@@ -264,14 +272,22 @@ export async function exportData(u: User, data: UserDoc | null, now = new Date()
     all(query(collection(db, 'groups'), where('pastIds', 'array-contains', u.uid))),
     all(query(collection(db, 'pairBalances'), where('ids', 'array-contains', u.uid))),
     all(query(collection(db, 'expenses'), where('involved', 'array-contains', u.uid))),
+    all(query(collection(db, 'recurrences'), where('involved', 'array-contains', u.uid))),
+    mineIn('receipts'),
+    mineIn('comments'),
+    all(collection(db, 'users', u.uid, 'notifications')),
+    // Do aparelho só o nome e a data: o código do push não tem utilidade fora do app
+    getDocs(collection(db, 'users', u.uid, 'devices')).then(s => s.docs.map(d => ({ id: d.id, label: d.data().label, at: plain(d.data().at) }))),
+    readProfile(u.uid),
   ]);
   return {
     app: 'GagSplit',
     exportedAt: now.toISOString(),
-    note: 'Valores em centavos (menor unidade da moeda). Saldos entre pessoas: valor > 0 significa que a segunda pessoa de "ids" deve à primeira.',
+    note: 'Valores em centavos (menor unidade da moeda). Repetições: o modelo (template) usa o valor digitado (total ou de cada parcela, conforme amountMode). Saldos entre pessoas: valor > 0 significa que a segunda pessoa de "ids" deve à primeira.',
     account: { uid: u.uid, email: u.email ?? '', providers: u.providerData.map(p => p.providerId) },
     profile: data ? {
-      name: data.name, photo: data.photo, preferences: data.prefs, pix: data.pix,
+      name: data.name, nick: pub?.nick ?? null, appearsInNameSearch: pub?.searchable ?? true,
+      photo: data.photo, preferences: data.prefs, pix: data.pix,
       termsAcceptedAt: plain(data.termsAt), createdAt: plain(data.createdAt), updatedAt: plain(data.updatedAt),
     } : null,
     friends,
@@ -279,8 +295,12 @@ export async function exportData(u: User, data: UserDoc | null, now = new Date()
     squads: groups,
     pastSquads: pastGroups.filter(g => !groups.some(x => x.id === g.id)),
     balances,
-    expenses,
-    // Fases seguintes acrescentam: pagamentos, comentários, notificações
+    expenses, // inclui os pagamentos (kind: "payment")
+    recurrences,
+    receipts, // fichas dos comprovantes que você enviou; os arquivos abrem no app, na despesa indicada
+    comments,
+    notifications,
+    pushDevices: devices,
   };
 }
 
@@ -302,6 +322,7 @@ export async function deleteAccount(u: User, password?: string) {
   await reauth(u, password);
   await httpsCallable(functions, 'deleteMyData')();
   await deleteUser(u);
+  clearOutbox();
   await wipeLocalData();
   sessionStorage.setItem('gs.bye', '1');
   location.assign('/');

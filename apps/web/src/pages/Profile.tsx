@@ -12,6 +12,7 @@ import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
 import { VERSION } from '../version';
 import { callError } from '../lib/groups';
+import { disablePush, enablePush, pushAvailability, pushDeviceId } from '../lib/push';
 
 type SheetKind = '' | 'name' | 'nick' | 'pix' | 'password' | 'delete';
 const errCode = (e: unknown) => (e as { code?: string }).code;
@@ -94,6 +95,7 @@ export function ProfilePage() {
               setPub(p => (p ? { ...p, searchable: v } : p));
               setSearchable(user, data, v).catch(() => { toast('Não foi possível salvar. Verifique a conexão.', 'error'); loadPub(); });
             }} />
+          <PushSwitch />
           <Switch label="Menos animações" hint="Desliga confetes e transições (o sistema também pode pedir isso)."
             checked={prefs.reducedMotion} onChange={v => void savePrefs(user, { reducedMotion: v }, prefs)} />
           <Switch label="Aparelho compartilhado" hint="Não guarda seus dados neste aparelho. Funciona só com internet. Vale a partir da próxima abertura."
@@ -189,6 +191,33 @@ function NameSheet({ onClose }: { onClose: () => void }) {
         <Button type="submit" variant="primary" busy={busy}>Salvar</Button>
       </form>
     </Sheet>
+  );
+}
+
+/** Push neste aparelho: liga/desliga; no iPhone explica que precisa instalar o app. */
+function PushSwitch() {
+  const { user } = useSession();
+  const toast = useToast();
+  const [avail, setAvail] = useState<'ok' | 'install' | 'unsupported' | null>(null);
+  const [on, setOn] = useState(() => !!pushDeviceId() && typeof Notification !== 'undefined' && Notification.permission === 'granted');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void pushAvailability().then(setAvail); }, []);
+  if (!avail || avail === 'unsupported') return null;
+  if (avail === 'install') {
+    return <p className="field__hint" style={{ margin: 0 }}>Para receber notificações no iPhone, instale o GagSplit: no Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”.</p>;
+  }
+  return (
+    <Switch label={busy ? 'Notificações neste aparelho…' : 'Notificações neste aparelho'}
+      hint="Avisos de contas novas, comentários, pedidos de amizade e squads, mesmo com o app fechado."
+      checked={on} onChange={async v => {
+        if (busy || !user) return;
+        setBusy(true);
+        try {
+          if (v) { const bad = await enablePush(user); if (bad) toast(bad, 'error'); else { setOn(true); toast('Notificações ligadas. 🔔', 'success'); } }
+          else { await disablePush(user); setOn(false); }
+        } catch (e) { console.error(e); toast('Não deu para mudar as notificações agora.', 'error'); }
+        finally { setBusy(false); }
+      }} />
   );
 }
 

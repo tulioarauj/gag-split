@@ -141,6 +141,8 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
   border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); font-size: var(--fs-sm);
 }
 .banner--brand { border-color: rgba(181, 123, 255, .35); background: rgba(106, 13, 173, .18); }
+.banner--danger { border-color: rgba(255, 92, 92, .4); background: var(--danger-bg); color: var(--ink); }
+a.banner { color: var(--ink); text-decoration: none; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-full); font-size: var(--fs-xs); font-weight: var(--fw-semibold); background: var(--surface-3); color: var(--ink-2); }
 .pill--offline { background: rgba(255, 181, 71, .14); color: var(--warn); }
 

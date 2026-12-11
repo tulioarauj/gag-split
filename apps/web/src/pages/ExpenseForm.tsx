@@ -4,7 +4,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { doc } from 'firebase/firestore';
 import {
   computeShares, CURRENCIES, dayKeyOf, isDayKey, itemsTotal, parseAmount, PERCENT_TOTAL, SPLIT_MODES, toInputValue,
-  activeMemberIds, CATEGORIES, suggestCategory, buildInstallment, formatDay, FREQS, installmentsPlan, RECUR_COUNT_MAX,
+  activeMemberIds, CATEGORIES, changedFields, suggestCategory, buildInstallment, formatDay, FREQS, installmentsPlan, RECUR_COUNT_MAX,
   type AmountMode, type Freq, type RecurrenceRule, type CategoryId, type ExpenseDoc, type SplitItem, type SplitMode, type SplitSpec,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
@@ -120,6 +120,9 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
   const [times, setTimes] = useState('');
   const [amountMode, setAmountMode] = useState<AmountMode>('total');
   const [busy, setBusy] = useState(false);
+  // Conflito: alguém salvou esta conta enquanto a tela estava aberta. Não sobrescreve sem perguntar.
+  const [baseRev, setBaseRev] = useState(e?.rev ?? 0);
+  const changedMeanwhile = !!e && e.rev !== baseRev;
 
   const toggle = (id: string) => setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id]));
   const ordered = pool.filter(p => selected.includes(p.id));
@@ -153,6 +156,7 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
       payers, split: spec, notes: notes.trim(), deleted: e?.deleted ?? false,
       ...(category ? { category } : {}),
     };
+    if (changedMeanwhile) { setErr(''); document.getElementById('conflict')?.focus(); return; }
     if (rule && !e) {
       const first = buildInstallment(draft, rule, 0);
       if (!first.ok) { setErr(first.error); return; }
@@ -316,6 +320,17 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
         )}</Field>
       </div>
 
+      {changedMeanwhile ? (
+        <div id="conflict" tabIndex={-1} className="banner banner--danger stack-sm" role="alert" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+          <span>{data.person(e!.updatedBy).name} salvou esta conta enquanto você editava
+            {changedFields(e!, { ...e!, description: description.trim(), amount: total, currency, date, payers, split: spec, notes: notes.trim() }).length
+              ? '. Se você salvar, a sua versão substitui a que foi salva.' : ', mas o que você mudou continua igual.'}</span>
+          <div className="row" style={{ gap: 'var(--s-2)', flexWrap: 'wrap' }}>
+            <Button size="sm" variant="ghost" onClick={() => nav(`/despesa/${e!.id}`, { replace: true })}>Ver a versão nova</Button>
+            <Button size="sm" variant="primary" onClick={() => setBaseRev(e!.rev)}>Manter a minha (depois toque em Salvar)</Button>
+          </div>
+        </div>
+      ) : null}
       {err ? <p className="field__error" role="alert">{err}</p> : null}
       <Button type="submit" variant="primary" busy={busy}>{e ? 'Salvar alterações' : rule ? 'Criar repetição' : 'Lançar uma conta'}</Button>
       <Button variant="ghost" onClick={() => nav(-1)}>Cancelar</Button>

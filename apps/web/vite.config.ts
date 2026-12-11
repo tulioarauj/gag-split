@@ -36,11 +36,18 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // Alfabetos que o app não usa ficam fora do cache offline (o navegador só os baixa se precisar)
-        globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-wght-*.woff2'],
+        // O service worker do push (push-sw.js) também fica fora: ele se atualiza sozinho
+        globIgnores: ['**/*-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-wght-*.woff2', '**/push-sw.js'],
         navigateFallback: '/index.html',
         // /__/ são as rotas do Firebase (login com Google); as páginas legais abrem como estão
         navigateFallbackDenylist: [/^\/__\//, /^\/(termos|privacidade)\.html$/],
         cleanupOutdatedCaches: true,
+        // Fotos de perfil (Google) ficam guardadas para o app abrir bonito sem internet
+        runtimeCaching: [{
+          urlPattern: ({ url }) => url.hostname.endsWith('googleusercontent.com'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'fotos', expiration: { maxEntries: 80, maxAgeSeconds: 14 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
+        }],
       },
     }),
   ],

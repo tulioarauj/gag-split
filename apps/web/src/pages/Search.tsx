@@ -3,12 +3,13 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import {
-  CATEGORIES, dayKeyOf, isCategory, isDayKey, matchesFilter, monthRange, myShareOf, shiftMonth,
+  CATEGORIES, dayKeyOf, expensesTable, isCategory, isDayKey, matchesFilter, monthRange, myShareOf, shiftMonth,
   type CategoryId, type SearchFilter,
 } from '@gagsplit/domain';
 import { useSession } from '../state/session';
 import { useData } from '../state/data';
 import { useMyExpenses } from '../state/mine';
+import { ExportButtons } from '../components/ExportButtons';
 import { EmptyState, Field, Spinner } from '../components/ui';
 import { ExpenseList } from '../components/ExpenseList';
 import { Icon } from '../components/Icon';
@@ -110,6 +111,8 @@ export function SearchPage() {
             {results.length} {results.length === 1 ? 'resultado' : 'resultados'}
             {Object.keys(myTotal).length ? ` · sua parte: ${Object.entries(myTotal).map(([c, v]) => money(v, c)).join(' · ')}` : ''}
           </p>
+          <ExportButtons label="Exportar resultados (CSV)" base={`gagsplit-busca-${dayKeyOf()}`} table={() => expensesTable(
+            [...results].sort((a, b) => a.date.localeCompare(b.date)), uid, id => (id === uid ? 'Você' : data.person(id).name), groupName)} />
           <ExpenseList items={results} me={uid} nameOf={id => (id === uid ? 'Você' : data.person(id).name)} showGroup={groupName} />
         </>
       ) : (

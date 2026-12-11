@@ -21,7 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Regras do Firestore (emulador)
+      - name: Regras do Firestore e do Storage (emuladores)
         run: npm run test:rules
       - name: Build
         run: npm run build

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+  collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
@@ -207,6 +207,15 @@ describe('despesas', () => {
     await assertSucceeds(getDoc(doc(as('cris'), 'expenses/e1/receipts/AbCdEfGhIjKlMnOpQrSt')));
     await assertFails(deleteDoc(doc(as('ana'), 'expenses/e1/receipts/AbCdEfGhIjKlMnOpQrSt')));
     await assertSucceeds(deleteDoc(doc(as('bia'), 'expenses/e1/receipts/AbCdEfGhIjKlMnOpQrSt')));
+  });
+  it('baixar meus dados: lista os próprios comprovantes e comentários em todas as despesas, e só os próprios', async () => {
+    await seed('expenses/e1/receipts/r1', { by: 'bia', file: 'r1.jpg', name: 'a', type: 'image/jpeg', size: 1 });
+    await seed('expenses/e1/comments/c1', { by: 'bia', text: 'oi' });
+    const bia = as('bia');
+    await assertSucceeds(getDocs(query(collectionGroup(bia, 'receipts'), where('by', '==', 'bia'))));
+    await assertSucceeds(getDocs(query(collectionGroup(bia, 'comments'), where('by', '==', 'bia'))));
+    await assertFails(getDocs(query(collectionGroup(bia, 'receipts'), where('by', '==', 'ana'))));
+    await assertFails(getDocs(collectionGroup(bia, 'comments')));
   });
   it('ninguém lê o razão interno', async () => {
     await seed('ledgerCurrent/exp_e1', { rev: 1 });

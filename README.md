@@ -14,8 +14,8 @@ Sem anúncios e sem limites artificiais. Instalável no Android, no iPhone e no 
 | 1. Fundação | Monorepo, design system, logo e ícones, login (Google e e-mail), confirmação de e-mail, perfil, chave Pix, preferências, LGPD, PWA, regras com testes | ✅ |
 | 2. Financeiro | Amizades, squads, pessoas sem conta, convites, despesas, 6 formas de divisão, vários pagadores, histórico, saldos (Cloud Functions), LGPD estendida | ✅ |
 | 3. Pagamentos | Acertos, parciais, estornos, simplificação de dívidas, Pix copia e cola, cobranças, celebração | ✅ |
-| 4. Avançado | Repetições e parcelas, categorias, comentários, notificações, comprovantes, busca, relatórios, @nick, busca de pessoas, assumir lugar de quem estava sem conta. Multimoedas (câmbio) fica para depois | ✅ (no preview) |
-| 5. Sincronização | Fila offline própria, conflitos, push, instalação e atualização | ⏳ |
+| 4. Avançado | Repetições e parcelas, categorias, comentários, notificações, comprovantes, busca, relatórios, @nick, busca de pessoas, assumir lugar de quem estava sem conta. Multimoedas (câmbio) fica para depois | ✅ |
+| 5. Sincronização | Fila de sincronização própria, conflitos, push, instalação e atualização, exportar CSV | ✅ (no preview) |
 | 6. Qualidade | Testes de ponta a ponta, segurança, acessibilidade, desempenho, deploy | ⏳ |
 
 As decisões de arquitetura estão em [docs/adr](docs/adr).

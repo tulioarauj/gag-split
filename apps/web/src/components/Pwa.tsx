@@ -9,7 +9,11 @@ export function UpdatePrompt() {
   const { needRefresh: [need, setNeed], updateServiceWorker } = useRegisterSW({
     onRegisteredSW(_url, reg) {
       // Confere se há versão nova a cada hora com o app aberto
-      if (reg) setInterval(() => { if (navigator.onLine) void reg.update(); }, 60 * 60 * 1000);
+      if (!reg) return;
+      const check = () => { if (navigator.onLine) void reg.update(); };
+      setInterval(check, 60 * 60 * 1000);
+      // E toda vez que o app volta para a frente (no celular, o app instalado fica aberto por dias)
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
     },
   });
   if (!need) return null;

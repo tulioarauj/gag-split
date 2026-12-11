@@ -5,6 +5,7 @@ import { CelebrationHost } from './Celebrate';
 import { Icon, type IconName } from './Icon';
 import { Logo, Wordmark } from './ui';
 import { InstallHint, UpdatePrompt } from './Pwa';
+import { SyncBanner } from '../pages/Sync';
 
 const NAV: { to: string; label: string; icon: IconName; fab?: boolean }[] = [
   { to: '/', label: 'Início', icon: 'home' },
@@ -42,6 +43,7 @@ export function AppShell() {
       <main className="shell__main" id="conteudo">
         <UpdatePrompt />
         <InstallHint />
+        <SyncBanner />
         <Outlet />
       </main>
       <nav className="bottom-nav" aria-label="Menu">
