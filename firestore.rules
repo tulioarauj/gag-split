@@ -8,7 +8,6 @@ service cloud.firestore {
     function me() { return request.auth.uid; }
     function isOwner(uid) { return signedIn() && me() == uid; }
 
-    function optStr(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
     function photoOk(d) {
       return !('photo' in d) || (d.photo is string && d.photo.size() <= 2000
         && (d.photo == '' || d.photo.matches('^https://[^"\'<> ]*$')));
