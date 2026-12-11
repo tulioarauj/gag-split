@@ -11,10 +11,13 @@ import { VerifyEmailPage } from './pages/VerifyEmail';
 import { HomePage } from './pages/Home';
 import { ProfilePage } from './pages/Profile';
 import { GroupDetailPage, GroupsPage } from './pages/Groups';
-import { FriendDetailPage, FriendInvitePage, FriendsPage, GroupInvitePage } from './pages/Friends';
+import { FriendDetailPage, FriendInvitePage, FriendsPage, ClaimPage, GroupInvitePage } from './pages/Friends';
 import { ExpenseFormPage } from './pages/ExpenseForm';
 import { ExpenseDetailPage } from './pages/ExpenseDetail';
 import { DataProvider } from './state/data';
+import { SearchPage } from './pages/Search';
+import { ReportsPage } from './pages/Reports';
+import { ActivityPage } from './pages/Activity';
 import { onWriteError } from './lib/expenses';
 
 function NotFound() {
@@ -51,9 +54,13 @@ function Gate() {
         <Route path="amigas/:uid" element={<FriendDetailPage />} />
         <Route path="amiga/:uid" element={<FriendInvitePage />} />
         <Route path="convite/:token" element={<GroupInvitePage />} />
+        <Route path="assumir/:token" element={<ClaimPage />} />
         <Route path="lancar" element={<ExpenseFormPage />} />
         <Route path="despesa/:id" element={<ExpenseDetailPage />} />
         <Route path="despesa/:id/editar" element={<ExpenseFormPage />} />
+        <Route path="buscar" element={<SearchPage />} />
+        <Route path="relatorios" element={<ReportsPage />} />
+        <Route path="atividade" element={<ActivityPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

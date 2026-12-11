@@ -6,16 +6,19 @@ import {
   CURRENCIES, GROUP_TYPES, groupView, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
-import { addGhost, addMember, callError, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
+import { addGhost, addMember, callError, claimLink, createClaimInvite, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
 import { shareLink } from '../lib/social';
 import type { Expense } from '../lib/expenses';
 import { useSession } from '../state/session';
+import { usePeopleSearch } from '../state/peopleSearch';
 import { useData, type Group } from '../state/data';
 import { useLiveDoc, useLiveQuery } from '../state/live';
 import { Avatar, Button, EmptyState, Field, Sheet, Spinner, Switch, TextInput } from '../components/ui';
 import { Amount, money } from '../components/finance';
 import { ExpenseList } from '../components/ExpenseList';
 import { GroupSettleSheet } from '../components/settle';
+import { RecurrencesCard } from '../components/Recurrences';
+import { squadRecurrences } from '../lib/recurrences';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
 
@@ -35,7 +38,7 @@ export function GroupsPage() {
       <Button variant="brand" onClick={() => setCreating(true)}><Icon name="plus" size={20} /> Criar meu squad</Button>
       {active.length ? <GroupCards groups={active} /> : (
         <EmptyState art={<Icon name="squad" size={44} />} title="Nenhum squad ainda.">
-          Viagem, república, casal ou aquele jantar das amigas: crie um squad e chame as divas.
+          Viagem, república, casal ou aquele jantar da galera: crie um squad e chame as divas.
         </EmptyState>
       )}
       {archived.length ? <><h2 className="section-title">Encerrados</h2><GroupCards groups={archived} /></> : null}
@@ -169,6 +172,7 @@ export function GroupDetailPage() {
         ))}
       </div>
 
+      {tab === 'despesas' ? <RecurrencesCard q={squadRecurrences(gid)} cacheKey={'rec-' + gid} /> : null}
       {tab === 'despesas' ? (
         exps.loading ? <Spinner /> : list.length ? (
           <>
@@ -189,12 +193,21 @@ export function GroupDetailPage() {
       {tab === 'membros' ? (
         <div className="stack">
           <div className="card card--flush">
-            {Object.entries(g.members).sort(([, a], [, b]) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, 'pt-BR')).map(([id, m]) => (
+            {Object.entries(g.members).filter(([, m]) => m.active).sort(([, a], [, b]) => a.name.localeCompare(b.name, 'pt-BR')).map(([id, m]) => (
               <div className="list-item" key={id}>
                 <Avatar name={m.name} photo={m.photo} />
                 <span className="list-item__label">{id === uid ? `${m.name} (você)` : m.name}
-                  <small>{[m.role === 'admin' ? 'admin' : '', m.kind === 'ghost' ? 'sem conta' : '', !m.active ? 'saiu' : ''].filter(Boolean).join(' · ') || 'membro'}</small>
+                  <small>{[m.role === 'admin' ? 'admin' : '', m.kind === 'ghost' ? 'sem conta' : ''].filter(Boolean).join(' · ') || 'membro'}</small>
                 </span>
+                {open && m.active && m.kind === 'ghost' ? (
+                  <Button size="sm" variant="ghost" aria-label={`Mandar para ${m.name} um link para assumir o lugar com a conta`} onClick={async () => {
+                    try {
+                      const { token } = await createClaimInvite({ groupId: gid, ghostId: id });
+                      const r = await shareLink('GagSplit', `${m.name}, entra no GagSplit e assume seu lugar no squad ${g.name}: as contas já estão lá. 💅`, claimLink(token));
+                      if (r === 'copied') toast('Link copiado. Mande para essa pessoa.', 'success');
+                    } catch (e) { toast(callError(e), 'error'); }
+                  }}>Link</Button>
+                ) : null}
                 {isAdmin && open && m.active && id !== uid ? (
                   <Button size="sm" variant="ghost" onClick={async () => {
                     if (!confirm(`Tirar ${m.name} do squad?`)) return;
@@ -204,9 +217,23 @@ export function GroupDetailPage() {
               </div>
             ))}
           </div>
+          {(() => {
+            // Quem saiu com conta ainda lê o histórico; quem estava sem conta e saiu só aparece nas despesas antigas
+            const gone = Object.values(g.members).filter(m => !m.active && m.kind === 'user').sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+            return gone.length ? (
+              <details className="card card--flush">
+                <summary className="list-item" style={{ cursor: 'pointer' }}><span className="list-item__label">Quem saiu ({gone.length})</span></summary>
+                {gone.map(m => (
+                  <div className="list-item" key={m.name + m.photo}>
+                    <Avatar name={m.name} photo={m.photo} /><span className="list-item__label">{m.name}<small>saiu</small></span>
+                  </div>
+                ))}
+              </details>
+            ) : null;
+          })()}
           {open ? (
             <>
-              <Button onClick={() => setSheet('add')}><Icon name="userPlus" size={20} /> Adicionar amiga</Button>
+              <Button onClick={() => setSheet('add')}><Icon name="userPlus" size={20} /> Adicionar pessoa</Button>
               <Button onClick={() => setSheet('invite')}><Icon name="link" size={20} /> Convocar as divas (link)</Button>
               <Button onClick={() => setSheet('ghost')}><Icon name="ghost" size={20} /> Adicionar pessoa sem conta</Button>
             </>
@@ -281,26 +308,42 @@ function GroupBalances({ balances, simplify, nameOf, photoOf }: { balances: Bala
 }
 
 function AddFriendSheet({ group, onClose }: { group: Group; onClose: () => void }) {
+  const { user } = useSession();
   const { friends } = useData();
   const toast = useToast();
   const [busy, setBusy] = useState('');
-  const options = friends.filter(f => !group.memberIds.includes(f.id));
+  const [q, setQ] = useState('');
+  const { hits, searching, err } = usePeopleSearch(q, user?.uid);
+  const inSquad = (id: string) => group.memberIds.includes(id);
+  const options = friends.filter(f => !inSquad(f.id)).map(f => ({ uid: f.id, name: f.name, photo: f.photo, nick: undefined as string | undefined }));
+  const list = hits ?? options;
+  async function add(uid: string, name: string) {
+    setBusy(uid);
+    try { await addMember({ groupId: group.id, uid }); toast(`${name} entrou no squad!`, 'success'); onClose(); }
+    catch (e) { toast(callError(e), 'error'); } finally { setBusy(''); }
+  }
   return (
-    <Sheet title="Adicionar amiga" onClose={onClose}>
-      {options.length ? (
-        <div className="card card--flush">
-          {options.map(f => (
-            <button key={f.id} className="list-item" disabled={!!busy} onClick={async () => {
-              setBusy(f.id);
-              try { await addMember({ groupId: group.id, uid: f.id }); toast(`${f.name} entrou no squad!`, 'success'); onClose(); }
-              catch (e) { toast(callError(e), 'error'); } finally { setBusy(''); }
-            }}>
-              <Avatar name={f.name} photo={f.photo} /><span className="list-item__label">{f.name}</span>
-              {busy === f.id ? <span className="spinner" /> : <Icon name="plus" />}
-            </button>
-          ))}
+    <Sheet title="Adicionar ao squad" onClose={onClose}>
+      <div className="stack">
+        <div className="search-box">
+          <Icon name="search" />
+          <input type="search" className="input" value={q} onChange={e => setQ(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false}
+            placeholder="Nome, @nick ou e-mail" aria-label="Buscar pessoas com conta por nome, @nick ou e-mail" />
         </div>
-      ) : <p className="ink-2">Todas as suas amigas já estão aqui. Para chamar outras pessoas, use o link de convite.</p>}
+        {err ? <p className="field__error" role="alert">{err}</p> : null}
+        {!hits ? <p className="field__hint" style={{ margin: 0 }}>{options.length ? 'Suas amizades' : 'Busque qualquer pessoa com conta no GagSplit.'}</p> : null}
+        {searching && !hits ? <Spinner label="Buscando" /> : list.length ? (
+          <div className="card card--flush" aria-live="polite">
+            {list.map(h => (
+              <button key={h.uid} className="list-item" disabled={!!busy || inSquad(h.uid)} onClick={() => add(h.uid, h.name)}>
+                <Avatar name={h.name} photo={h.photo} />
+                <span className="list-item__label">{h.name}{h.nick ? <small>@{h.nick}</small> : null}</span>
+                {inSquad(h.uid) ? <small className="muted">já está no squad</small> : busy === h.uid ? <span className="spinner" /> : <Icon name="plus" />}
+              </button>
+            ))}
+          </div>
+        ) : hits ? <p className="muted" aria-live="polite">Ninguém encontrado. Quem desligou a busca por nome só aparece pelo e-mail exato. Você também pode mandar o link de convite.</p> : null}
+      </div>
     </Sheet>
   );
 }

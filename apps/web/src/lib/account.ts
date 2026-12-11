@@ -7,10 +7,12 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch, type Timestamp,
+  collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch, type Timestamp, type WriteBatch,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { cleanName, cleanPrefs, normalizePixKey, type PixKeyType, type Preferences } from '@gagsplit/domain';
+import {
+  cleanName, cleanNick, cleanPrefs, NICK_MAX, normalizePixKey, searchKeys, suggestNick, type PixKeyType, type Preferences,
+} from '@gagsplit/domain';
 import { auth, db, functions, setSharedDevice, wipeLocalData } from './firebase';
 import { isCancel } from './authCopy';
 
@@ -108,7 +110,80 @@ export async function ensureUserDocs(u: User): Promise<void> {
     name, email: u.email ?? '', photo, prefs: cleanPrefs(null), pix: null,
     termsAt: serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   });
-  b.set(doc(db, 'profiles', u.uid), { name, photo, emailHash: await emailHash(u.email ?? ''), updatedAt: serverTimestamp() });
+  const nick = await freeNick(suggestNick(name));
+  b.set(doc(db, 'handles', nick), { uid: u.uid });
+  await putProfile(b, u.uid, { name, photo, email: u.email ?? '', nick, searchable: true });
+  await b.commit();
+}
+
+// ---------- Perfil público: nome, foto, @nick e busca ----------
+export interface PublicProfile { name: string; photo: string; nick?: string; searchable?: boolean }
+
+export async function readProfile(uid: string): Promise<PublicProfile | null> {
+  const s = await getDoc(doc(db, 'profiles', uid));
+  return s.exists() ? (s.data() as PublicProfile) : null;
+}
+
+/** Grava o perfil público inteiro (as chaves de busca são sempre recalculadas do nome e do nick). */
+async function putProfile(b: WriteBatch, uid: string, p: { name: string; photo: string; email: string; nick: string; searchable?: boolean }) {
+  b.set(doc(db, 'profiles', uid), {
+    name: p.name, photo: p.photo, emailHash: await emailHash(p.email),
+    ...(p.nick ? { nick: p.nick } : {}),
+    searchKeys: searchKeys(p.name, p.nick), searchable: p.searchable ?? true,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/** Primeiro nick livre a partir de uma base (base, base + 3 dígitos...). */
+async function freeNick(base: string): Promise<string> {
+  for (let i = 0; i < 8; i++) {
+    const cand = i === 0 ? base : `${base.slice(0, NICK_MAX - 3)}${Math.floor(100 + Math.random() * 900)}`;
+    if (!(await getDoc(doc(db, 'handles', cand))).exists()) return cand;
+  }
+  throw new Error('Sem nick livre');
+}
+
+/** Contas anteriores ao @nick ganham um na primeira vez que abrem o app (dá para trocar no perfil). */
+export async function ensureNick(u: User, data: UserDoc): Promise<void> {
+  const cur = await readProfile(u.uid);
+  if (cur?.nick) return;
+  const nick = await freeNick(suggestNick(data.name));
+  const b = writeBatch(db);
+  b.set(doc(db, 'handles', nick), { uid: u.uid });
+  await putProfile(b, u.uid, { name: data.name, photo: data.photo, email: data.email, nick, searchable: cur?.searchable ?? true });
+  await b.commit();
+}
+
+/** Trocar o @nick. Devolve a mensagem de erro ou null. */
+export async function saveNick(u: User, data: UserDoc, raw: string): Promise<string | null> {
+  const nick = cleanNick(raw);
+  if (!nick) return 'Use de 3 a 20 letras sem acento, números, ponto ou _. Sem começar ou terminar com símbolo.';
+  const cur = await readProfile(u.uid);
+  if (cur?.nick === nick) return null;
+  const taken = await getDoc(doc(db, 'handles', nick));
+  if (taken.exists()) return taken.data().uid === u.uid ? null : 'Esse @ já está em uso. Tente outro.';
+  const b = writeBatch(db);
+  if (cur?.nick) b.delete(doc(db, 'handles', cur.nick));
+  b.set(doc(db, 'handles', nick), { uid: u.uid });
+  await putProfile(b, u.uid, { name: data.name, photo: data.photo, email: data.email, nick, searchable: cur?.searchable ?? true });
+  try { await b.commit(); } catch { return 'Esse @ acabou de ser escolhido por outra pessoa. Tente outro.'; }
+  return null;
+}
+
+/** O @nick atual, ou um novo (reservado no mesmo lote) para quem ainda não tem: o perfil nunca fica sem. */
+async function nickFor(b: WriteBatch, uid: string, cur: PublicProfile | null, name: string): Promise<string> {
+  if (cur?.nick) return cur.nick;
+  const nick = await freeNick(suggestNick(name));
+  b.set(doc(db, 'handles', nick), { uid });
+  return nick;
+}
+
+/** Aparecer (ou não) na busca por nome e @nick. A busca pelo e-mail exato continua funcionando. */
+export async function setSearchable(u: User, data: UserDoc, on: boolean) {
+  const cur = await readProfile(u.uid);
+  const b = writeBatch(db);
+  const nick = await nickFor(b, u.uid, cur, data.name);
+  await putProfile(b, u.uid, { name: data.name, photo: data.photo, email: data.email, nick, searchable: on });
   await b.commit();
 }
 
@@ -116,9 +191,11 @@ export async function ensureUserDocs(u: User): Promise<void> {
 export async function saveName(u: User, current: UserDoc, nameRaw: string): Promise<string | null> {
   const name = cleanName(nameRaw);
   if (!name) return 'Digite seu nome.';
+  const cur = await readProfile(u.uid);
   const b = writeBatch(db);
   b.update(doc(db, 'users', u.uid), { name, updatedAt: serverTimestamp() });
-  b.set(doc(db, 'profiles', u.uid), { name, photo: current.photo, emailHash: await emailHash(current.email), updatedAt: serverTimestamp() });
+  const nick = await nickFor(b, u.uid, cur, name);
+  await putProfile(b, u.uid, { name, photo: current.photo, email: current.email, nick, searchable: cur?.searchable ?? true });
   await b.commit();
   await updateProfile(u, { displayName: name }).catch(() => undefined);
   return null;

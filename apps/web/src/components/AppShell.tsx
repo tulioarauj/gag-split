@@ -10,7 +10,7 @@ const NAV: { to: string; label: string; icon: IconName; fab?: boolean }[] = [
   { to: '/', label: 'Início', icon: 'home' },
   { to: '/squads', label: 'Squads', icon: 'squad' },
   { to: '/lancar', label: 'Lançar', icon: 'plus', fab: true },
-  { to: '/amigas', label: 'Amigas', icon: 'users' },
+  { to: '/amigas', label: 'Amizades', icon: 'users' },
   { to: '/perfil', label: 'Perfil', icon: 'user' },
 ];
 

@@ -3,15 +3,16 @@
 // Idempotente: só processa se a despesa ainda está pendente na mesma revisão do evento.
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
+import { deliver, expenseNotifs, namesOf } from './notify.js';
 import { FieldValue, getFirestore, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import {
-  activeMemberIds, changedFields, validateExpense, type Balances, type ExpenseDoc, type GroupDoc,
+  activeMemberIds, aliasesOf, changedFields, renameBalances, renameEffect, renameExpense, renameIds, touchesAliases, validateExpense, type Balances, type ExpenseDoc, type GroupDoc,
 } from '@gagsplit/domain';
 import {
   applyPairDelta, nextGroupBalances, pairDeltaFor, pairDocId, touchedPairDocs, type Applied, type PairDelta, type PairDoc,
 } from './balances.js';
 
-const INPUT_KEYS = ['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares', 'involved', 'notes', 'deleted', 'kind'] as const;
+const INPUT_KEYS = ['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares', 'involved', 'notes', 'deleted', 'kind', 'category'] as const;
 const snapshotOf = (d: ExpenseDoc) => Object.fromEntries(INPUT_KEYS.map(k => [k, d[k] ?? null]));
 
 export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event => {
@@ -29,23 +30,30 @@ export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event =>
     changes: changedFields(before, after), snapshot: snapshotOf(after),
   }).catch(e => { if (e?.code !== 6) throw e; }); // 6 = ALREADY_EXISTS
 
-  await db.runTransaction(async tx => {
+  const posted = await db.runTransaction(async (tx): Promise<{ g?: GroupDoc } | null> => {
     const snap = await tx.get(ref);
-    const d = snap.data() as ExpenseDoc | undefined;
-    if (!d || d.status !== 'pending' || d.rev !== after.rev) return; // já processada ou superada por outra revisão
+    const d0 = snap.data() as ExpenseDoc | undefined;
+    if (!d0 || d0.status !== 'pending' || d0.rev !== after.rev) return null; // já processada ou superada por outra revisão
+    let d: ExpenseDoc = d0;
 
     const lref = db.doc(`ledgerCurrent/exp_${eid}`);
     const lsnap = await tx.get(lref);
-    const old = lsnap.exists ? (lsnap.data() as Applied) : null;
+    let old = lsnap.exists ? (lsnap.data() as Applied) : null;
 
     // Quem pode participar: membros ativos do squad (+ quem estava na versão aceita, mesmo se saiu),
-    // ou, fora de squad, quem criou e as amigas dela.
-    // Pagamento fora de squad também vale com quem deixou de ser amiga, se ainda há saldo entre as duas.
+    // ou, fora de squad, quem criou e suas amizades.
+    // Pagamento fora de squad também vale com quem deixou de ter amizade, se ainda há saldo entre as duas.
     const allowed = new Set<string>();
     let g: GroupDoc | undefined;
+    let renamed = false, aliases = {} as ReturnType<typeof aliasesOf>;
     if (d.groupId) {
       g = (await tx.get(db.doc(`groups/${d.groupId}`))).data() as GroupDoc | undefined;
-      if (!g) return reject(tx, ref, 'Squad não encontrado.');
+      if (!g) { reject(tx, ref, 'Squad não encontrado.'); return null; }
+      // Quem estava sem conta e assumiu uma conta: a despesa (e o que valia antes) passam para o id da conta
+      const al = aliasesOf(g);
+      if (touchesAliases(d.involved, al)) { d = renameExpense(d, al); renamed = true; }
+      if (old && touchesAliases(old.involved, al)) old = { ...old, effect: renameEffect(old.effect, al), involved: renameIds(old.involved, al) };
+      aliases = al;
       activeMemberIds(g).forEach(id => allowed.add(id));
       (old?.involved ?? []).forEach(id => { if (g!.members[id]) allowed.add(id); });
     } else {
@@ -61,7 +69,7 @@ export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event =>
     let next: Applied | null = null;
     if (!d.deleted) {
       const v = validateExpense(d, allowed);
-      if (!v.ok) return reject(tx, ref, v.error);
+      if (!v.ok) { reject(tx, ref, v.error); return null; }
       next = { groupId: d.groupId, currency: d.currency, effect: v.effect, rev: d.rev, involved: d.involved };
     }
 
@@ -69,7 +77,7 @@ export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event =>
     const gbRef = d.groupId ? db.doc(`groupBalances/${d.groupId}`) : null;
     const gbData = gbRef ? (await tx.get(gbRef)).data() : undefined;
     const gb = (gbData?.byCurrency ?? {}) as Balances;
-    const gbNext = nextGroupBalances(gb, old, next);
+    const gbNext = nextGroupBalances(renameBalances(gb, aliases), old, next);
     // Visão que os saldos entre pessoas refletem hoje (ausente = pares crus, como era antes da Fase 3)
     const simplifyBefore = gbData?.appliedSimplify === true;
     const simplifyAfter = g?.simplify === true;
@@ -80,9 +88,18 @@ export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event =>
     if (gbRef) tx.set(gbRef, { byCurrency: gbNext, appliedSimplify: simplifyAfter, updatedAt: FieldValue.serverTimestamp() });
     writePairs(tx, pairWrites);
     if (next) tx.set(lref, next); else tx.delete(lref);
-    tx.update(ref, { status: 'posted', postedRev: d.rev, rejectReason: FieldValue.delete(), processedAt: FieldValue.serverTimestamp() });
+    const fix = renamed ? { payers: d.payers, split: d.split, shares: d.shares, involved: d.involved } : {};
+    tx.update(ref, { ...fix, status: 'posted', postedRev: d.rev, rejectReason: FieldValue.delete(), processedAt: FieldValue.serverTimestamp() });
+    return { g };
   });
-  logger.info('despesa processada', { eid, rev: after.rev });
+  logger.info('despesa processada', { eid, rev: after.rev, posted: !!posted });
+
+  // Avisos para quem está na conta (depois da transação: falhar um aviso não desfaz o saldo)
+  if (posted) {
+    const known = Object.fromEntries(Object.entries(posted.g?.members ?? {}).map(([id, m]) => [id, m.name]));
+    const name = await namesOf([...after.involved, ...(before?.involved ?? []), after.updatedBy], known);
+    await deliver(expenseNotifs(eid, before, after, name, posted.g?.name ?? null)).catch(e => logger.error('aviso falhou', e));
+  }
 });
 
 /** Lê os documentos de saldo entre pessoas que um delta toca e devolve como ficam (null = apagar). */

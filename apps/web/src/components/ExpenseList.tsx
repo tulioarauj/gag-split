@@ -1,6 +1,8 @@
 // Lista de despesas agrupada por mês, com o efeito de cada uma para quem está vendo.
+import { useState } from 'react';
 import { Link } from 'react-router';
 import type { Expense } from '../lib/expenses';
+import { categoryOf } from '@gagsplit/domain';
 import { SyncBadge, money, syncStateOf } from './finance';
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -9,9 +11,26 @@ const monthTitle = (d: string) => {
   return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 };
 
-export function ExpenseList({ items, me, nameOf, showGroup }: {
-  items: Expense[]; me: string; nameOf: (id: string) => string; showGroup?: (gid: string | null) => string;
-}) {
+type ListProps = { items: Expense[]; me: string; nameOf: (id: string) => string; showGroup?: (gid: string | null) => string };
+
+/** Lista de despesas. As excluídas ficam escondidas atrás de "Ver excluídas" (dá para abrir e restaurar). */
+export function ExpenseList(p: ListProps) {
+  const [showDeleted, setShowDeleted] = useState(false);
+  const gone = p.items.filter(e => e.deleted).length;
+  const items = showDeleted ? p.items : p.items.filter(e => !e.deleted);
+  return (
+    <>
+      {items.length ? <ExpenseRows {...p} items={items} /> : <p className="muted center">Só tem contas excluídas por aqui.</p>}
+      {gone ? (
+        <button type="button" className="link-btn" style={{ marginTop: 8 }} onClick={() => setShowDeleted(v => !v)}>
+          {showDeleted ? 'Esconder excluídas' : `Ver excluídas (${gone})`}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+function ExpenseRows({ items, me, nameOf, showGroup }: ListProps) {
   let lastMonth = '';
   return (
     <div className="card card--flush">
@@ -47,7 +66,7 @@ export function ExpenseList({ items, me, nameOf, showGroup }: {
           <Link key={e.id} to={`/despesa/${e.id}`} className={`exp${e.deleted ? ' exp--deleted' : ''}`}>
             <span className="exp__date" aria-hidden="true"><b>{dd}</b>{MONTHS[Number(mm) - 1]}</span>
             <span className="exp__main">
-              <span className="exp__title"><span>{e.description}</span><SyncBadge state={st} /></span>
+              <span className="exp__title"><span><span aria-hidden="true">{categoryOf(e.category).emoji} </span>{e.description}</span><SyncBadge state={st} /></span>
               <span className="exp__sub">{showGroup ? `${showGroup(e.groupId)} · ` : ''}{payerText}</span>
             </span>
             <span className="exp__amt">

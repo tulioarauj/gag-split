@@ -4,10 +4,13 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { doc } from 'firebase/firestore';
 import {
   computeShares, CURRENCIES, dayKeyOf, isDayKey, itemsTotal, parseAmount, PERCENT_TOTAL, SPLIT_MODES, toInputValue,
-  activeMemberIds, type ExpenseDoc, type SplitItem, type SplitMode, type SplitSpec,
+  activeMemberIds, CATEGORIES, suggestCategory, buildInstallment, formatDay, FREQS, installmentsPlan, RECUR_COUNT_MAX,
+  type AmountMode, type Freq, type RecurrenceRule, type CategoryId, type ExpenseDoc, type SplitItem, type SplitMode, type SplitSpec,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { saveExpense, type Expense, type ExpenseDraft } from '../lib/expenses';
+import { createRecurrence } from '../lib/recurrences';
+import { callError } from '../lib/groups';
 import { useSession } from '../state/session';
 import { useData, type Group } from '../state/data';
 import { useLiveDoc } from '../state/live';
@@ -60,12 +63,12 @@ function PickContext() {
           </button>
         ))}
         <button className="list-item" onClick={() => nav('/lancar?sem=squad')} disabled={!friends.length}>
-          <Icon name="users" /><span className="list-item__label">Sem squad<small>{friends.length ? 'Só entre você e amigas' : 'Adicione amigas para usar'}</small></span>
+          <Icon name="users" /><span className="list-item__label">Sem squad<small>{friends.length ? 'Só entre você e suas amizades' : 'Adicione alguém para usar'}</small></span>
           <Icon name="chevron" className="list-item__chev" />
         </button>
       </div>
       {!active.length && !friends.length ? (
-        <p className="muted center">Crie um squad ou adicione uma amiga para começar.</p>
+        <p className="muted center">Crie um squad ou adicione uma amizade para começar.</p>
       ) : null}
     </div>
   );
@@ -98,6 +101,10 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
   const [currency, setCurrency] = useState(e?.currency ?? group?.currency ?? prefs.currency);
   const [date, setDate] = useState(e?.date ?? dayKeyOf());
   const [notes, setNotes] = useState(e?.notes ?? '');
+  // Categoria: palpite pela descrição até a pessoa escolher uma (aí vale a escolha)
+  const [picked, setPicked] = useState<CategoryId | null>(e?.category ?? null);
+  const [pickedByHand, setPickedByHand] = useState(!!e?.category);
+  const category = pickedByHand ? picked : suggestCategory(description);
   const [multiPay, setMultiPay] = useState((e?.payers.length ?? 1) > 1);
   const [payer, setPayer] = useState(e?.payers[0]?.id ?? uid);
   const [payVals, setPayVals] = useState<ValueMap>(() => Object.fromEntries((e?.payers ?? []).map(p => [p.id, toInputValue(p.amount, e!.currency)])));
@@ -108,6 +115,11 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
   const [items, setItems] = useState<SplitItem[]>(() => e?.split.items ?? [newItem()]);
   const [extras, setExtras] = useState(() => e?.split.extras ?? { tax: 0, tip: 0, discount: 0 });
   const [err, setErr] = useState('');
+  // Repetir: nunca, ou toda semana/mês/ano; sem fim ou N vezes (parcelas)
+  const [freq, setFreq] = useState<Freq | ''>('');
+  const [times, setTimes] = useState('');
+  const [amountMode, setAmountMode] = useState<AmountMode>('total');
+  const [busy, setBusy] = useState(false);
 
   const toggle = (id: string) => setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id]));
   const ordered = pool.filter(p => selected.includes(p.id));
@@ -129,14 +141,30 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
     : total > 0 ? [{ id: payer, amount: total }] : [];
   const paidSum = payers.reduce((a, p) => a + p.amount, 0);
 
-  function submit(ev: FormEvent) {
+  const count = times.trim() ? Number(times) : null;
+  const rule: RecurrenceRule | null = freq ? { freq, count, amountMode: count ? amountMode : 'each' } : null;
+
+  async function submit(ev: FormEvent) {
     ev.preventDefault();
     setErr('');
     if (!isDayKey(date)) { setErr('Data inválida.'); return; }
     const draft: ExpenseDraft = {
       groupId: group?.id ?? null, description: description.trim(), amount: total, currency, date,
       payers, split: spec, notes: notes.trim(), deleted: e?.deleted ?? false,
+      ...(category ? { category } : {}),
     };
+    if (rule && !e) {
+      const first = buildInstallment(draft, rule, 0);
+      if (!first.ok) { setErr(first.error); return; }
+      if (!navigator.onLine) { setErr('Para criar uma repetição, precisa de internet.'); return; }
+      setBusy(true);
+      try {
+        const res = await createRecurrence({ template: draft, freq: rule.freq, count: rule.count, amountMode: rule.amountMode });
+        toast(res.posted ? 'Repetição criada! A primeira já foi lançada. 💅' : `Repetição criada! A primeira entra em ${formatDay(date)}.`, 'success');
+        nav(group ? `/squads/${group.id}` : '/', { replace: true });
+      } catch (x) { setErr(callError(x)); } finally { setBusy(false); }
+      return;
+    }
     const r = saveExpense(user!, draft, e);
     if (!r.ok) { setErr(r.error); return; }
     toast(e ? 'Despesa atualizada.' : 'Conta lançada! Serviu. 💅', 'success');
@@ -154,6 +182,18 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
       <div className="card stack">
         <TextInput label="Descrição" value={description} onChange={x => setDescription(x.target.value)} maxLength={120}
           placeholder="Mercado, Uber, jantar…" autoFocus={!e} />
+        <div className="field">
+          <span className="field__label" id="cat-label">Categoria{!pickedByHand && category ? ' (sugerida)' : ''}</span>
+          <div className="chips" role="radiogroup" aria-labelledby="cat-label">
+            {CATEGORIES.map(c => (
+              <button type="button" key={c.id} role="radio" aria-checked={category === c.id}
+                className={`chip${category === c.id ? ' chip--on' : ''}`}
+                onClick={() => { setPickedByHand(true); setPicked(category === c.id ? null : c.id); }}>
+                <span aria-hidden="true">{c.emoji}</span> {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
         {mode === 'items' ? (
           <div className="split-sum"><span>Total (soma dos itens)</span><b className="money">{money(total, currency)}</b></div>
         ) : (
@@ -240,6 +280,36 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
         ) : null}
       </section>
 
+      {!e ? (
+        <section className="card stack" aria-labelledby="h-rep">
+          <h2 id="h-rep" style={{ fontSize: 17 }}>Repetir</h2>
+          <div className="chips" role="radiogroup" aria-labelledby="h-rep">
+            {[{ id: '' as const, label: 'Não repete' }, ...FREQS].map(f => (
+              <button type="button" key={f.id || 'no'} role="radio" aria-checked={freq === f.id}
+                className={`chip${freq === f.id ? ' chip--on' : ''}`} onClick={() => setFreq(f.id)}>{f.label}</button>
+            ))}
+          </div>
+          {freq ? (
+            <>
+              <TextInput label="Quantas vezes (opcional)" inputMode="numeric" value={times} placeholder="Sem fim"
+                onChange={x => setTimes(x.target.value.replace(/\D/g, '').slice(0, 3))}
+                hint={`Deixe vazio para repetir até você parar. De 2 a ${RECUR_COUNT_MAX} para parcelas.`} />
+              {count ? (
+                <div className="chips" role="radiogroup" aria-label="O valor digitado é">
+                  {([['total', `É o total (dividido em ${count})`], ['each', 'É o de cada parcela']] as const).map(([id, label]) => (
+                    <button type="button" key={id} role="radio" aria-checked={amountMode === id}
+                      className={`chip${amountMode === id ? ' chip--on' : ''}`} onClick={() => setAmountMode(id)}>{label}</button>
+                  ))}
+                </div>
+              ) : null}
+              {rule && total > 0 && isDayKey(date) ? <p className="ink-2" aria-live="polite">{planText(rule, total, date, currency)}</p> : null}
+              {mode === 'items' ? <p className="field__error">A divisão por itens não dá para repetir. Use outra forma de dividir.</p> : null}
+              <p className="field__hint" style={{ margin: 0 }}>Cada parcela é lançada sozinha na data dela. Dá para mudar ou parar as próximas no card "Próximas parcelas".</p>
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
       <div className="card">
         <Field label="Observações (opcional)">{fid => (
           <textarea id={fid} className="input" style={{ minHeight: 80, paddingTop: 12 }} maxLength={1000} value={notes} onChange={x => setNotes(x.target.value)} />
@@ -247,10 +317,21 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
       </div>
 
       {err ? <p className="field__error" role="alert">{err}</p> : null}
-      <Button type="submit" variant="primary">{e ? 'Salvar alterações' : 'Lançar uma conta'}</Button>
+      <Button type="submit" variant="primary" busy={busy}>{e ? 'Salvar alterações' : rule ? 'Criar repetição' : 'Lançar uma conta'}</Button>
       <Button variant="ghost" onClick={() => nav(-1)}>Cancelar</Button>
     </form>
   );
+}
+
+function planText(rule: RecurrenceRule, total: number, date: string, currency: string): string {
+  const p = installmentsPlan(rule, total, date);
+  const every = FREQS.find(f => f.id === rule.freq)!.label.toLowerCase();
+  if (!rule.count) return `${money(total, currency)} ${every}, a partir de ${formatDay(date)}.`;
+  if (rule.count < 2) return '';
+  const each = rule.amountMode === 'total'
+    ? `${rule.count}x de ${money(p.rest!, currency)}${p.first !== p.rest ? ` (a 1ª de ${money(p.first, currency)})` : ''}`
+    : `${rule.count}x de ${money(total, currency)} (total ${money(total * rule.count, currency)})`;
+  return `${each}, ${every}. Última em ${formatDay(p.last!)}.`;
 }
 
 function initialVals(e?: Expense): ValueMap {

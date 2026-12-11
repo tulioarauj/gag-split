@@ -41,6 +41,7 @@ export function setDeleted(u: User, e: Expense, deleted: boolean) {
     groupId: e.groupId, description: e.description, amount: e.amount, currency: e.currency, date: e.date,
     payers: e.payers, split: e.split, shares: e.shares, involved: e.involved, notes: e.notes, deleted,
     ...(e.kind ? { kind: e.kind } : {}),
+    ...(e.category ? { category: e.category } : {}),
   };
   return updateDoc(doc(db, 'expenses', e.id), { ...input, rev: e.rev + 1, status: 'pending', updatedBy: u.uid, updatedAt: serverTimestamp() })
     .catch(err => reportWriteError(err));

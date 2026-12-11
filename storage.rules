@@ -1,0 +1,23 @@
+rules_version = '2';
+// Comprovantes: receipts/{despesa}/{arquivo}. Só quem vê a despesa envia e abre; cada pessoa apaga só os que enviou.
+// O acesso é sempre conferido aqui (o app baixa com o login, sem link público).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function canReadExpense(eid) {
+      let d = firestore.get(/databases/(default)/documents/expenses/$(eid)).data;
+      let g = d.groupId != null ? firestore.get(/databases/(default)/documents/groups/$(d.groupId)).data : null;
+      return signedIn() && (request.auth.uid in d.involved
+        || (g != null && (request.auth.uid in g.memberIds || request.auth.uid in g.pastIds)));
+    }
+    match /receipts/{eid}/{file} {
+      allow get: if canReadExpense(eid);
+      allow create: if canReadExpense(eid)
+        && file.matches('^[A-Za-z0-9]{20}[.](jpg|png|webp|pdf)$')
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('^(image/(jpeg|png|webp)|application/pdf)$')
+        && request.resource.metadata.by == request.auth.uid;
+      allow delete: if signedIn() && resource.metadata.by == request.auth.uid;
+    }
+  }
+}

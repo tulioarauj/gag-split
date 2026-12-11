@@ -1,14 +1,18 @@
 // Início: saldos reais (vindos de pairBalances, calculados no servidor), quem tem pendência,
 // squads e as últimas despesas. Sem nada inventado: vazio quando ainda não há lançamentos.
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { collection, limit, orderBy, query, where } from 'firebase/firestore';
 import { formatPixKey, type ExpenseDoc } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
+import { myRecurrences } from '../lib/recurrences';
+import { readProfile } from '../lib/account';
+import { RecurrencesCard } from '../components/Recurrences';
 import type { Expense } from '../lib/expenses';
 import { useSession } from '../state/session';
 import { totals, useData } from '../state/data';
 import { useLiveQuery } from '../state/live';
+import { unreadQuery } from '../lib/notifications';
 import { Avatar, EmptyState, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { OfflinePill } from '../components/Pwa';
@@ -26,7 +30,10 @@ export function HomePage() {
   const data = useData();
   const nav = useNavigate();
   const uid = user?.uid ?? '';
-  const recent = useLiveQuery<ExpenseDoc>(uid ? query(collection(db, 'expenses'), where('involved', 'array-contains', uid), orderBy('date', 'desc'), orderBy('createdAt', 'desc'), limit(5)) : null, 'recent:' + uid);
+  const unread = useLiveQuery<{ read: boolean }>(uid ? unreadQuery(uid) : null, 'unread:' + uid);
+  const recent = useLiveQuery<ExpenseDoc>(uid ? query(collection(db, 'expenses'), where('involved', 'array-contains', uid), orderBy('date', 'desc'), orderBy('createdAt', 'desc'), limit(20)) : null, 'recent:' + uid);
+  // Excluídas ficam no histórico do squad, não nas últimas contas
+  const latest = recent.data.filter(e => !e.deleted).slice(0, 5);
 
   const people = useMemo(() => {
     const ids = new Set<string>();
@@ -44,7 +51,7 @@ export function HomePage() {
   const active = data.groups.filter(g => g.status === 'active');
 
   if (!me || !data.ready) return <Spinner />;
-  const nothingYet = !people.length && !recent.data.length;
+  const nothingYet = !people.length && !latest.length;
 
   return (
     <div className="stack">
@@ -53,9 +60,16 @@ export function HomePage() {
           <p className="topbar__eyebrow">{greeting()}, {firstName(me.name)} 💅</p>
           <h1>Seu império financeiro.</h1>
         </div>
-        <Link to="/perfil" aria-label="Seu perfil"><Avatar name={me.name} photo={me.photo} /></Link>
+        <div className="row" style={{ gap: 'var(--s-2)' }}>
+          <Link to="/atividade" className="icon-btn bell" aria-label={unread.data.length ? `Atividade: ${unread.data.length} novidades` : 'Atividade'}>
+            <Icon name="bell" />
+            {unread.data.length ? <span className="badge" aria-hidden="true">{unread.data.length > 9 ? '9+' : unread.data.length}</span> : null}
+          </Link>
+          <Link to="/perfil" aria-label="Seu perfil"><Avatar name={me.name} photo={me.photo} /></Link>
+        </div>
       </header>
       <OfflinePill />
+      <NickHello uid={uid} />
 
       <section className="card card--hero hero-balance" aria-labelledby="h-bal">
         <span id="h-bal" className="hero-balance__label">
@@ -78,7 +92,7 @@ export function HomePage() {
       {nothingYet ? (
         <section className="card">
           <EmptyState art={<Icon name="sparkle" size={48} style={{ color: 'var(--gold)' }} />} title="Tudo pronto para o close.">
-            Crie um squad ou adicione uma amiga e lance a primeira conta.
+            Crie um squad ou adicione uma amizade e lance a primeira conta.
           </EmptyState>
           <div className="row" style={{ justifyContent: 'center', gap: 'var(--s-3)', flexWrap: 'wrap' }}>
             <Link className="btn btn--primary" to="/lancar"><Icon name="plus" /> Lançar conta</Link>
@@ -114,10 +128,15 @@ export function HomePage() {
         </>
       ) : null}
 
-      {recent.data.length ? (
+      <RecurrencesCard q={uid ? myRecurrences(uid) : null} cacheKey={'rec-me-' + uid} filter={r => !r.groupId} title="Repetições fora de squads" />
+      {latest.length ? (
         <>
+          <div className="quick">
+            <Link to="/buscar" className="quick__btn"><Icon name="search" /> Buscar</Link>
+            <Link to="/relatorios" className="quick__btn"><Icon name="chart" /> Relatórios</Link>
+          </div>
           <h2 className="section-title">Últimas contas</h2>
-          <ExpenseList items={recent.data as Expense[]} me={uid} nameOf={id => (id === uid ? 'Você' : data.person(id).name)} showGroup={groupName} />
+          <ExpenseList items={latest as Expense[]} me={uid} nameOf={id => (id === uid ? 'Você' : data.person(id).name)} showGroup={groupName} />
         </>
       ) : null}
 
@@ -126,11 +145,29 @@ export function HomePage() {
           <Icon name="pix" />
           <span className="list-item__label">
             {me.pix ? 'Sua chave Pix' : 'Cadastre sua chave Pix'}
-            <small>{me.pix ? formatPixKey(me.pix.type, me.pix.key) : 'Para as amigas saberem para onde mandar o seu dinheiro.'}</small>
+            <small>{me.pix ? formatPixKey(me.pix.type, me.pix.key) : 'Para o pessoal saber para onde mandar o seu dinheiro.'}</small>
           </span>
           <Icon name="chevron" className="list-item__chev" />
         </Link>
       </section>
+    </div>
+  );
+}
+
+/** Uma vez por conta neste aparelho: mostra o @nick automático e oferece trocar agora (ou depois, no Perfil). */
+function NickHello({ uid }: { uid: string }) {
+  const key = 'gs.nickHello.' + uid;
+  const [nick, setNick] = useState<string | null>(null);
+  const [gone, setGone] = useState(() => localStorage.getItem(key) === '1');
+  useEffect(() => { if (!gone) void readProfile(uid).then(p => setNick(p?.nick ?? null)).catch(() => undefined); }, [uid, gone]);
+  if (gone || !nick) return null;
+  const done = () => { localStorage.setItem(key, '1'); setGone(true); };
+  return (
+    <div className="banner banner--brand" role="status">
+      <Icon name="sparkle" />
+      <span className="grow">Seu @nick é <b>@{nick}</b>. É por ele que as pessoas te acham.</span>
+      <Link to="/perfil#nick" className="btn btn--sm btn--brand" onClick={done}>Mudar</Link>
+      <button className="icon-btn" onClick={done} aria-label="Tá ótimo, fechar"><Icon name="close" size={18} /></button>
     </div>
   );
 }

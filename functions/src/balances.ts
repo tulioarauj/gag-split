@@ -3,7 +3,7 @@
 //
 // Saldo entre duas pessoas (pairBalances) = soma, em cada squad, de quanto uma deve à outra NA VISÃO DO SQUAD
 // (simplificada ou não, como o squad mostra) + o que ficou entre elas fora de squads. Assim, quitar um squad
-// com os pagamentos sugeridos também zera o saldo entre as amigas.
+// com os pagamentos sugeridos também zera o saldo entre as pessoas.
 import { applyToBalances, groupView, isGhost, splitPairKey, type Balances, type Effect } from '@gagsplit/domain';
 
 /** O que está valendo nos saldos por causa de um registro (ledgerCurrent/{fonte}). */

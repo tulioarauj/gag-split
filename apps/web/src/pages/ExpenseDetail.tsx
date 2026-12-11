@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query } from 'firebase/firestore';
-import { EXPENSE_FIELDS, SPLIT_MODES, formatDay, type ExpenseDoc } from '@gagsplit/domain';
+import { EXPENSE_FIELDS, SPLIT_MODES, categoryOf, formatDay, type ExpenseDoc } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { setDeleted, type Expense } from '../lib/expenses';
 import { useSession } from '../state/session';
@@ -12,6 +12,8 @@ import { Avatar, Button, EmptyState, Spinner } from '../components/ui';
 import { SyncBadge, money, syncStateOf } from '../components/finance';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
+import { Comments } from '../components/Comments';
+import { Receipts } from '../components/Receipts';
 
 interface HistoryEntry { rev: number; by: string; at?: { toDate: () => Date }; action: 'create' | 'edit' | 'delete' | 'restore'; changes: string[] }
 
@@ -60,6 +62,8 @@ export function ExpenseDetailPage() {
         <div className="topbar__titles">
           <p className="topbar__eyebrow">
             {group ? <Link to={`/squads/${group.id}`}>{group.name}</Link> : 'Sem squad'} · {formatDay(e.date)}
+            {!isPayment ? <> · <Link to={`/buscar?cat=${categoryOf(e.category).id}`}>{categoryOf(e.category).emoji} {categoryOf(e.category).label}</Link></> : null}
+            {e.recurrence ? <> · 🔁 {e.recurrence.of ? `parcela ${e.recurrence.n} de ${e.recurrence.of}` : 'repetição'}</> : null}
           </p>
           <h1 style={e.deleted ? { textDecoration: 'line-through', color: 'var(--mute)' } : undefined}>
             {isPayment ? `💸 ${name(payFrom)} pagou ${name(payTo)}` : e.description}
@@ -136,6 +140,9 @@ export function ExpenseDetailPage() {
           {isPayment && !e.deleted ? <p className="muted" style={{ fontSize: 12 }}>Valor errado? Estorne e registre de novo com o valor certo.</p> : null}
         </div>
       ) : null}
+
+      {!e.local ? <Receipts eid={e.id} /> : null}
+      <Comments eid={e.id} />
 
       <section aria-labelledby="h-hist">
         <h2 id="h-hist" className="section-title">Histórico</h2>

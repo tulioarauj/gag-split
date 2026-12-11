@@ -99,3 +99,41 @@ export const PIX_TYPES: { id: PixKeyType; label: string }[] = [
   { id: 'phone', label: 'Celular' },
   { id: 'random', label: 'Chave aleatória' },
 ];
+
+// ---------- @nick e busca por nome ----------
+export const NICK_MIN = 3;
+export const NICK_MAX = 20;
+export const NICK_RE = /^[a-z0-9](?:[a-z0-9._]{1,18})[a-z0-9]$/;
+const plain = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Nick válido: 3 a 20 caracteres, letras sem acento, números, ponto e sublinhado; sem começar/terminar com símbolo nem "..". */
+export function cleanNick(raw: unknown): string | null {
+  const n = plain(raw).trim().replace(/^@/, '');
+  return NICK_RE.test(n) && !n.includes('..') ? n : null;
+}
+
+/** Nick sugerido a partir do nome ("Tulio Araújo" -> "tulioaraujo"). */
+/** Nick sugerido: primeiro nome + último sobrenome, sem acentos ("Carolina Anastácia de Souza Pedrosa" -> carolinapedrosa). */
+export function suggestNick(name: string): string {
+  const w = plain(name).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  let n = (w.length > 1 ? w[0] + w[w.length - 1] : w.join('')).slice(0, NICK_MAX);
+  if (n.length < NICK_MIN) n = (n + 'diva').slice(0, NICK_MAX);
+  return n;
+}
+
+/**
+ * Chaves de busca do perfil público: começos (2+ letras) de cada palavra do nome, do nome inteiro e do nick.
+ * A busca é "array-contains" com o que a pessoa digitou, então "tul", "arau" e "tulioar" acham Tulio Araujo.
+ */
+export function searchKeys(name: string, nick?: string | null): string[] {
+  const keys = new Set<string>();
+  const add = (w: string) => { for (let i = 2; i <= Math.min(w.length, NICK_MAX); i++) keys.add(w.slice(0, i)); };
+  const words = plain(name).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  words.forEach(add);
+  add(words.join(''));
+  if (nick) add(nick);
+  return [...keys].slice(0, 120);
+}
+
+/** O que a pessoa digitou na busca, no formato das chaves (sem acento, minúsculo, sem @ e espaços). */
+export const searchTerm = (q: string) => plain(q).replace(/^@/, '').replace(/[^a-z0-9]/g, '').slice(0, NICK_MAX);

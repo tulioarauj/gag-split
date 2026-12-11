@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
   assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 const HASH = 'a'.repeat(64);
@@ -71,16 +71,58 @@ describe('users/{uid}', () => {
 describe('profiles/{uid}', () => {
   it('qualquer pessoa logada lê um perfil; só a dona grava', async () => {
     const ana = verified('ana');
-    await assertSucceeds(setDoc(doc(ana, 'profiles/ana'), profile()));
+    await assertSucceeds(setDoc(doc(ana, 'handles/ana'), { uid: 'ana' }));
+    await assertSucceeds(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana' })));
     await assertSucceeds(getDoc(doc(verified('bia'), 'profiles/ana')));
-    await assertFails(setDoc(doc(verified('bia'), 'profiles/ana'), profile({ name: 'Hackeada' })));
+    await assertFails(setDoc(doc(verified('bia'), 'profiles/ana'), profile({ name: 'Hackeada', nick: 'ana' })));
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'profiles/ana')));
   });
 
   it('o perfil público não aceita e-mail nem outros campos', async () => {
     const ana = verified('ana');
-    await assertFails(setDoc(doc(ana, 'profiles/ana'), profile({ email: 'ana@ex.com' })));
-    await assertFails(setDoc(doc(ana, 'profiles/ana'), profile({ emailHash: 'curto' })));
+    await setDoc(doc(ana, 'handles/ana'), { uid: 'ana' });
+    await assertFails(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', email: 'ana@ex.com' })));
+    await assertFails(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', emailHash: 'curto' })));
+  });
+
+  it('@nick é obrigatório no perfil', async () => {
+    const ana = verified('ana');
+    await setDoc(doc(ana, 'handles/ana'), { uid: 'ana' });
+    await assertFails(setDoc(doc(ana, 'profiles/ana'), profile()));
+    await assertSucceeds(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana' })));
+    await assertFails(updateDoc(doc(ana, 'profiles/ana'), { nick: deleteField(), updatedAt: serverTimestamp() }));
+  });
+
+  it('@nick: um dono só, gravado junto com o perfil; troca apaga o antigo', async () => {
+    const ana = verified('ana');
+    const b = writeBatch(ana);
+    b.set(doc(ana, 'handles/ana.s'), { uid: 'ana' });
+    b.set(doc(ana, 'profiles/ana'), profile({ nick: 'ana.s', searchKeys: ['an', 'ana'], searchable: true }));
+    await assertSucceeds(b.commit());
+    // Outra pessoa não pega o mesmo nick, nem apaga o handle da Ana, nem usa nick sem handle próprio
+    const bia = verified('bia');
+    await assertFails(setDoc(doc(bia, 'handles/ana.s'), { uid: 'bia' }));
+    await assertFails(deleteDoc(doc(bia, 'handles/ana.s')));
+    await assertFails(setDoc(doc(bia, 'profiles/bia'), profile({ name: 'Bia', nick: 'ana.s' })));
+    await assertFails(setDoc(doc(bia, 'handles/X'), { uid: 'bia' })); // fora do formato
+    // Troca de nick
+    const t = writeBatch(ana);
+    t.delete(doc(ana, 'handles/ana.s'));
+    t.set(doc(ana, 'handles/anasouza'), { uid: 'ana' });
+    t.set(doc(ana, 'profiles/ana'), profile({ nick: 'anasouza', searchKeys: ['an'], searchable: true }));
+    await assertSucceeds(t.commit());
+  });
+
+  it('busca por nome só acha quem aceita aparecer, com no máximo 10 resultados', async () => {
+    await env.withSecurityRulesDisabled(async c => {
+      await setDoc(doc(c.firestore(), 'profiles/ana'), { name: 'Ana', photo: '', emailHash: HASH, searchKeys: ['an', 'ana'], searchable: true });
+    });
+    const bia = verified('bia');
+    const col = collection(bia, 'profiles');
+    await assertSucceeds(getDocs(query(col, where('searchable', '==', true), where('searchKeys', 'array-contains', 'an'), limit(10))));
+    await assertFails(getDocs(query(col, where('searchKeys', 'array-contains', 'an'), limit(10)))); // sem searchable == true
+    await assertFails(getDocs(query(col, where('searchable', '==', true), limit(50))));
+    await assertSucceeds(getDocs(query(col, where('emailHash', '==', HASH), limit(1))));
   });
 
   it('coleções não previstas ficam fechadas', async () => {

@@ -1,8 +1,9 @@
-// Exclusão de conta (LGPD, ADR 0004). O app chama esta função depois de confirmar a identidade de novo
+// Exclusão de conta (LGPD, ADR 0004): perfil, @nick, amizades, pedidos, convites e notificações. O app chama esta função depois de confirmar a identidade de novo
 // e, em seguida, apaga o login. Aqui some tudo o que é só da pessoa; o que é histórico de outras pessoas
 // (despesas, saldos) fica, sem nome nem foto: nos squads ela vira "Conta excluída".
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { DELETED_NAME, nextAdmin, type GroupDoc, type GroupMember } from '@gagsplit/domain';
 
 /** Login confirmado há no máximo 5 minutos: o app sempre pede a senha (ou o Google) logo antes. */
@@ -40,7 +41,7 @@ export const deleteMyData = onCall(async req => {
   const db = getFirestore();
   const bw = db.bulkWriter();
 
-  // Amizades: as duas pontas (a lista da amiga guarda meu nome e foto)
+  // Amizades: as duas pontas (a lista da outra pessoa guarda meu nome e foto)
   const friends = await db.collection(`users/${uid}/friends`).get();
   for (const f of friends.docs) bw.delete(db.doc(`users/${f.id}/friends/${uid}`));
 
@@ -50,6 +51,21 @@ export const deleteMyData = onCall(async req => {
     db.collection('friendRequests').where('to', '==', uid).get(),
   ]);
   for (const r of [...sent.docs, ...got.docs]) bw.delete(r.ref);
+
+  // Repetições que a pessoa criou param (o que já foi lançado continua no histórico)
+  const recs = await db.collection('recurrences').where('createdBy', '==', uid).where('active', '==', true).get();
+  for (const r of recs.docs) bw.update(r.ref, { active: false });
+  // Comprovantes que a pessoa enviou (fotos e PDFs): a ficha e o arquivo
+  const rcps = await db.collectionGroup('receipts').where('by', '==', uid).get();
+  const bucket = getStorage().bucket();
+  for (const r of rcps.docs) {
+    const eid = r.ref.parent.parent?.id;
+    if (eid) await bucket.file(`receipts/${eid}/${r.get('file')}`).delete({ ignoreNotFound: true });
+    bw.delete(r.ref);
+  }
+  // @nick (handles) da pessoa
+  const handles = await db.collection('handles').where('uid', '==', uid).get();
+  for (const h of handles.docs) bw.delete(h.ref);
 
   // Convites de squad criados pela pessoa
   const invites = await db.collection('invitations').where('createdBy', '==', uid).get();

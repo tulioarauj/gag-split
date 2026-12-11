@@ -4,7 +4,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { cleanPrefs, DEFAULT_PREFS, type Preferences } from '@gagsplit/domain';
 import { auth, db } from '../lib/firebase';
-import { applyMotion, ensureUserDocs, finishRedirect, type UserDoc } from '../lib/account';
+import { applyMotion, ensureNick, ensureUserDocs, finishRedirect, type UserDoc } from '../lib/account';
 
 export type SessionStatus = 'loading' | 'signedOut' | 'unverified' | 'ready';
 
@@ -43,8 +43,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .catch(e => console.error('Não foi possível preparar a conta', e))
       .finally(() => {
         if (!alive) return;
-        stop = onSnapshot(doc(db, 'users', user.uid), s => setData(s.exists() ? (s.data() as UserDoc) : null),
-          e => console.error(e));
+        let nickChecked = false;
+        stop = onSnapshot(doc(db, 'users', user.uid), s => {
+          const d = s.exists() ? (s.data() as UserDoc) : null;
+          setData(d);
+          // Contas antigas ganham um @nick (uma vez por sessão; offline tenta de novo na próxima)
+          if (d && !nickChecked && navigator.onLine) { nickChecked = true; ensureNick(user, d).catch(e => console.warn('nick', e)); }
+        }, e => console.error(e));
       });
     return () => { alive = false; stop(); };
   }, [status, user, tick]);

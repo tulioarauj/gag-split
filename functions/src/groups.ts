@@ -3,11 +3,13 @@
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { randomBytes } from 'node:crypto';
+import { getStorage } from 'firebase-admin/storage';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
-import { diffDelta, groupContribution } from './balances.js';
+import { diffDelta, groupContribution, type Applied } from './balances.js';
 import { readPairs, writePairs } from './expenses.js';
+import { deliver, namesOf } from './notify.js';
 import {
-  cleanName, GROUP_MEMBERS_MAX, groupSettled, newGhostId, nextAdmin, personSettled, type Balances, type GroupDoc, type GroupMember,
+  cleanName, GROUP_MEMBERS_MAX, groupSettled, isGhost, renameBalances, renameEffect, renameExpense, renameIds, type ExpenseDoc, newGhostId, nextAdmin, personSettled, type Balances, type GroupDoc, type GroupMember,
 } from '@gagsplit/domain';
 
 const INVITE_DAYS = 30;
@@ -54,18 +56,23 @@ function addUser(g: GroupDoc, uid: string, prof: { name: string; photo: string }
   };
 }
 
-/** Adiciona uma amiga ao squad. */
+/** Adiciona ao squad qualquer pessoa com conta no GagSplit (ela recebe um aviso). */
 export const addMember = onCall(async req => {
   const me = uidOf(req);
-  const groupId = str(req.data?.groupId, 'groupId'), uid = str(req.data?.uid, 'uid');
-  const friend = await db().doc(`users/${me}/friends/${uid}`).get();
-  if (!friend.exists) throw new HttpsError('permission-denied', 'Só dá para adicionar quem é sua amiga no GagSplit.');
+  const groupId = str(req.data?.groupId, 'groupId'), uid = str(req.data?.uid, 'uid', 128);
+  if (isGhost(uid) || !(await db().doc(`profiles/${uid}`).get()).exists) throw new HttpsError('not-found', 'Essa conta não existe mais.');
   const prof = await profileOf(uid);
-  await db().runTransaction(async tx => {
+  const squad = await db().runTransaction(async tx => {
     const ref = db().doc(`groups/${groupId}`);
     const g = mustMember((await tx.get(ref)).data() as GroupDoc | undefined, me);
     tx.update(ref, addUser(g, uid, prof));
+    return g.name;
   });
+  const name = await namesOf([me]);
+  await deliver([{
+    to: uid, id: `sq_${groupId}_${uid}_${Date.now()}`, type: 'squad', title: `${name(me)} te colocou no squad ${squad}`,
+    body: 'Agora vocês dividem as contas por lá.', link: `/squads/${groupId}`, actor: me,
+  }]).catch(() => undefined);
   return { ok: true };
 });
 
@@ -154,14 +161,23 @@ export const getInvite = onCall(async req => {
   const g = (await db().doc(`groups/${inv.groupId}`).get()).data() as GroupDoc | undefined;
   if (!g || g.status !== 'active') throw new HttpsError('failed-precondition', 'Este squad foi encerrado.');
   const by = await profileOf(inv.createdBy);
-  return { groupId: inv.groupId, name: g.name, type: g.type, members: activeCount(g), invitedBy: by.name, already: g.memberIds.includes(me) };
+  return {
+    groupId: inv.groupId, name: g.name, type: g.type, members: activeCount(g), invitedBy: by.name, already: g.memberIds.includes(me),
+    // Quem está no squad sem conta: quem entra pode dizer "sou eu" e assumir o lugar
+    ghosts: g.members[me] ? [] : openGhosts(g),
+  };
 });
 
-/** Entra no squad pelo convite. */
-export const joinGroup = onCall(async req => {
+/** Entra no squad pelo convite (com `ghostId`, entra assumindo o lugar de quem estava sem conta). */
+export const joinGroup = onCall({ timeoutSeconds: 300 }, async req => {
   const me = uidOf(req);
   const token = str(req.data?.token, 'token', 60);
   const inv = await openInvite(token);
+  if (req.data?.ghostId != null) {
+    await mergeGhost(inv.groupId, str(req.data.ghostId, 'ghostId', 40), me);
+    await db().doc(`invitations/${token}`).update({ uses: FieldValue.increment(1) });
+    return { groupId: inv.groupId };
+  }
   const prof = await profileOf(me);
   await db().runTransaction(async tx => {
     const ref = db().doc(`groups/${inv.groupId}`);
@@ -200,12 +216,17 @@ export const deleteGroup = onCall({ timeoutSeconds: 540 }, async req => {
     tx.delete(gbRef);
   });
 
-  // Depois: razão, despesas (com o histórico), convites e, por último, o squad
+  // Depois: razão, despesas (com o histórico e os comprovantes), convites e, por último, o squad
   const bw = db().bulkWriter();
   for (const l of (await db().collection('ledgerCurrent').where('groupId', '==', groupId).get()).docs) bw.delete(l.ref);
   for (const i of (await db().collection('invitations').where('groupId', '==', groupId).get()).docs) bw.delete(i.ref);
+  for (const r of (await db().collection('recurrences').where('groupId', '==', groupId).get()).docs) bw.delete(r.ref);
   await bw.close();
-  for (const e of (await db().collection('expenses').where('groupId', '==', groupId).get()).docs) await db().recursiveDelete(e.ref);
+  const bucket = getStorage().bucket();
+  for (const e of (await db().collection('expenses').where('groupId', '==', groupId).get()).docs) {
+    await bucket.deleteFiles({ prefix: `receipts/${e.id}/` }); // comprovantes
+    await db().recursiveDelete(e.ref);
+  }
   await gref.delete();
   return { ok: true };
 });
@@ -232,7 +253,7 @@ export const onGroupUpdate = onDocumentUpdated('groups/{gid}', async event => {
 
 /**
  * Chave Pix de quem vai receber, para montar o copia e cola. A chave é privada: só sai para quem tem conta
- * com a pessoa (amiga, mesmo squad ativo, ou saldo entre as duas).
+ * com a pessoa (amizade, mesmo squad ativo, ou saldo entre as duas).
  */
 export const getPix = onCall(async req => {
   const me = uidOf(req);
@@ -248,3 +269,113 @@ export const getPix = onCall(async req => {
   const u = (await db().doc(`users/${uid}`).get()).data();
   return { name: cleanName(u?.name) || 'Diva', pix: u?.pix ?? null };
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Assumir o lugar de quem estava sem conta: as despesas, pagamentos e saldos do squad passam para a conta.
+// Só por consentimento: quem tem o link (ou o convite do squad) entra com a própria conta e confirma "sou eu".
+
+const openGhosts = (g: GroupDoc) =>
+  Object.entries(g.members).filter(([id, m]) => isGhost(id) && m.kind === 'ghost' && m.active && !m.mergedInto).map(([id, m]) => ({ id, name: m.name }));
+
+/** Link para uma pessoa sem conta assumir o lugar dela (vale 30 dias). */
+export const createClaimInvite = onCall(async req => {
+  const me = uidOf(req);
+  const groupId = str(req.data?.groupId, 'groupId'), ghostId = str(req.data?.ghostId, 'ghostId', 40);
+  const g = mustMember((await db().doc(`groups/${groupId}`).get()).data() as GroupDoc | undefined, me);
+  if (!openGhosts(g).some(x => x.id === ghostId)) throw new HttpsError('not-found', 'Essa pessoa não está mais no squad sem conta.');
+  const token = randomBytes(15).toString('base64url');
+  await db().doc(`invitations/${token}`).create({
+    kind: 'claim', groupId, ghostId, groupName: g.name, createdBy: me,
+    createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + INVITE_DAYS * 864e5), uses: 0,
+  });
+  return { token };
+});
+
+async function openClaim(token: string) {
+  const inv = (await db().doc(`invitations/${token}`).get()).data();
+  if (!inv || inv.kind !== 'claim') throw new HttpsError('not-found', 'Link não encontrado.');
+  if ((inv.expiresAt as Timestamp).toMillis() < Date.now()) throw new HttpsError('deadline-exceeded', 'Este link expirou. Peça um novo.');
+  return inv as { groupId: string; ghostId: string; createdBy: string };
+}
+
+/** Prévia do link: squad, nome de quem estava sem conta e quem mandou. */
+export const getClaim = onCall(async req => {
+  const me = uidOf(req);
+  const inv = await openClaim(str(req.data?.token, 'token', 60));
+  const g = (await db().doc(`groups/${inv.groupId}`).get()).data() as GroupDoc | undefined;
+  if (!g || g.status !== 'active') throw new HttpsError('failed-precondition', 'Este squad foi encerrado.');
+  const m = g.members[inv.ghostId];
+  if (!m) throw new HttpsError('not-found', 'Link não encontrado.');
+  const by = await profileOf(inv.createdBy);
+  return {
+    groupId: inv.groupId, name: g.name, ghostName: m.name, invitedBy: by.name,
+    state: m.mergedInto === me ? 'mine' : m.mergedInto ? 'taken' : g.members[me] ? 'member' : 'open',
+  };
+});
+
+export const claimGhost = onCall({ timeoutSeconds: 300 }, async req => {
+  const me = uidOf(req);
+  const token = str(req.data?.token, 'token', 60);
+  const inv = await openClaim(token);
+  await mergeGhost(inv.groupId, inv.ghostId, me);
+  await db().doc(`invitations/${token}`).update({ uses: FieldValue.increment(1) });
+  return { groupId: inv.groupId };
+});
+
+/**
+ * Troca `ghost` por `me` no squad. Três passos, todos repetíveis (se algo cair no meio, abrir o link de novo termina):
+ * 1. no squad: a conta entra no lugar (mesma posição de admin/membro) e o sem conta fica marcado como assumido;
+ *    a partir daqui o gatilho das despesas já troca o id em qualquer edição que chegar;
+ * 2. em cada despesa do squad (e no que ela vale nos saldos): troca o id;
+ * 3. no saldo do squad e nos saldos entre pessoas: troca o id e soma o que agora é da conta.
+ */
+async function mergeGhost(groupId: string, ghost: string, me: string) {
+  const ref = db().doc(`groups/${groupId}`);
+  const prof = await profileOf(me);
+  await db().runTransaction(async tx => {
+    const g = (await tx.get(ref)).data() as GroupDoc | undefined;
+    if (!g || g.status !== 'active') throw new HttpsError('failed-precondition', 'Este squad foi encerrado.');
+    const m = g.members[ghost];
+    if (!m || m.kind !== 'ghost') throw new HttpsError('not-found', 'Essa pessoa não está no squad.');
+    if (m.mergedInto === me) return; // retomando
+    if (m.mergedInto) throw new HttpsError('already-exists', 'Esse lugar já foi assumido por outra conta.');
+    if (!m.active) throw new HttpsError('failed-precondition', 'Essa pessoa saiu do squad.');
+    if (g.members[me]) {
+      throw new HttpsError('failed-precondition', 'Sua conta já está (ou já esteve) neste squad. Peça para quem administra acertar o saldo e tirar a pessoa sem conta.');
+    }
+    const nm: GroupMember = { name: prof.name, photo: prof.photo, kind: 'user', role: m.role, active: true };
+    tx.update(ref, {
+      [`members.${ghost}.active`]: false, [`members.${ghost}.mergedInto`]: me, [`members.${me}`]: nm,
+      memberIds: FieldValue.arrayUnion(me), updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+
+  const al = { [ghost]: me };
+  const exps = await db().collection('expenses').where('groupId', '==', groupId).get();
+  const todo = exps.docs.filter(d => ((d.data() as ExpenseDoc).involved ?? []).includes(ghost));
+  for (let i = 0; i < todo.length; i += 10) {
+    await Promise.all(todo.slice(i, i + 10).map(s => db().runTransaction(async tx => {
+      const eref = s.ref, lref = db().doc(`ledgerCurrent/exp_${s.id}`);
+      const [e, l] = await Promise.all([tx.get(eref), tx.get(lref)]);
+      const d = e.data() as ExpenseDoc | undefined;
+      if (d && d.involved.includes(ghost)) {
+        const r = renameExpense(d, al);
+        tx.update(eref, { payers: r.payers, split: r.split, shares: r.shares, involved: r.involved });
+      }
+      const a = l.data() as Applied | undefined;
+      if (a && a.involved.includes(ghost)) tx.set(lref, { ...a, effect: renameEffect(a.effect, al), involved: renameIds(a.involved, al) });
+    })));
+  }
+
+  await db().runTransaction(async tx => {
+    const g = (await tx.get(ref)).data() as GroupDoc;
+    const gbRef = db().doc(`groupBalances/${groupId}`);
+    const gbData = (await tx.get(gbRef)).data();
+    const gb = (gbData?.byCurrency ?? {}) as Balances;
+    const next = renameBalances(gb, al);
+    const delta = diffDelta(groupContribution(gb, gbData?.appliedSimplify === true), groupContribution(next, g.simplify));
+    const pairs = await readPairs(tx, delta);
+    tx.set(gbRef, { byCurrency: next, appliedSimplify: g.simplify, updatedAt: FieldValue.serverTimestamp() });
+    writePairs(tx, pairs);
+  });
+}

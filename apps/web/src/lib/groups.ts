@@ -27,7 +27,7 @@ export function updateGroup(gid: string, patch: Partial<Pick<GroupDoc, 'name' | 
   return updateDoc(doc(db, 'groups', gid), p);
 }
 
-const call = <I, O>(name: string) => {
+export const call = <I, O>(name: string) => {
   const f = httpsCallable<I, O>(functions, name);
   return async (data: I): Promise<O> => (await f(data)).data;
 };
@@ -37,13 +37,21 @@ export const addGhost = call<{ groupId: string; name: string }, { id: string }>(
 export const leaveGroup = call<{ groupId: string }, { ok: true }>('leaveGroup');
 export const removeMember = call<{ groupId: string; id: string }, { ok: true }>('removeMember');
 export const createInvite = call<{ groupId: string }, { token: string }>('createInvite');
-export const getInvite = call<{ token: string }, { groupId: string; name: string; type: GroupType; members: number; invitedBy: string; already: boolean }>('getInvite');
-export const joinGroup = call<{ token: string }, { groupId: string }>('joinGroup');
+export const getInvite = call<{ token: string }, {
+  groupId: string; name: string; type: GroupType; members: number; invitedBy: string; already: boolean; ghosts: { id: string; name: string }[];
+}>('getInvite');
+export const joinGroup = call<{ token: string; ghostId?: string }, { groupId: string }>('joinGroup');
+export const createClaimInvite = call<{ groupId: string; ghostId: string }, { token: string }>('createClaimInvite');
+export const getClaim = call<{ token: string }, {
+  groupId: string; name: string; ghostName: string; invitedBy: string; state: 'open' | 'mine' | 'taken' | 'member';
+}>('getClaim');
+export const claimGhost = call<{ token: string }, { groupId: string }>('claimGhost');
 export const deleteGroup = call<{ groupId: string }, { ok: true }>('deleteGroup');
 /** Chave Pix de quem vai receber (o servidor só entrega a quem tem conta com a pessoa). */
 export const getPix = call<{ uid: string }, { name: string; pix: { type: PixKeyType; key: string } | null }>('getPix');
 
 export const groupInviteLink = (token: string) => `${location.origin}/convite/${token}`;
+export const claimLink = (token: string) => `${location.origin}/assumir/${token}`;
 
 /** Mensagem de erro das Functions (já vem em português do servidor). */
 export function callError(e: unknown): string {
