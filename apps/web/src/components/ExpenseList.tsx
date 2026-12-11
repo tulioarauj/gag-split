@@ -25,6 +25,24 @@ export function ExpenseList({ items, me, nameOf, showGroup }: {
         const payerText = e.payers.length > 1 ? `${e.payers.length} pessoas pagaram` : `${e.payers[0]?.id === me ? 'Você' : nameOf(e.payers[0]?.id)} pagou ${money(e.amount, e.currency)}`;
         const [, mm, dd] = e.date.split('-');
         const st = syncStateOf(e);
+        if (e.kind === 'payment') {
+          const from = e.payers[0]?.id ?? '', to = e.shares[0]?.id ?? '';
+          return [header, (
+            <Link key={e.id} to={`/despesa/${e.id}`} className={`exp exp--payment${e.deleted ? ' exp--deleted' : ''}`}>
+              <span className="exp__date" aria-hidden="true"><b>{dd}</b>{MONTHS[Number(mm) - 1]}</span>
+              <span className="exp__main">
+                <span className="exp__title"><span>💸 {from === me ? 'Você' : nameOf(from)} pagou {to === me ? 'você' : nameOf(to)}</span><SyncBadge state={st} /></span>
+                <span className="exp__sub">{showGroup ? `${showGroup(e.groupId)} · ` : ''}Pagamento</span>
+              </span>
+              <span className="exp__amt">
+                {e.deleted ? <small>estornado</small> : <>
+                  <small>{from === me ? 'você pagou' : to === me ? 'você recebeu' : 'acerto'}</small>
+                  <span className="money tone-settled">{money(e.amount, e.currency)}</span>
+                </>}
+              </span>
+            </Link>
+          )];
+        }
         return [header, (
           <Link key={e.id} to={`/despesa/${e.id}`} className={`exp${e.deleted ? ' exp--deleted' : ''}`}>
             <span className="exp__date" aria-hidden="true"><b>{dd}</b>{MONTHS[Number(mm) - 1]}</span>

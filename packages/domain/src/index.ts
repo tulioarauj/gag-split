@@ -7,3 +7,5 @@ export * from './split';
 export * from './ledger';
 export * from './expense';
 export * from './group';
+export * from './settle';
+export * from './pix';

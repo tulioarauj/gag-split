@@ -1,6 +1,7 @@
 // Estrutura das telas logadas: barra inferior no celular, lateral no computador.
 // Só aparecem destinos que já funcionam (Atividade entra com as notificações, na Fase 4).
 import { NavLink, Outlet } from 'react-router';
+import { CelebrationHost } from './Celebrate';
 import { Icon, type IconName } from './Icon';
 import { Logo, Wordmark } from './ui';
 import { InstallHint, UpdatePrompt } from './Pwa';
@@ -46,6 +47,7 @@ export function AppShell() {
       <nav className="bottom-nav" aria-label="Menu">
         <Links />
       </nav>
+      <CelebrationHost />
     </div>
   );
 }

@@ -157,7 +157,8 @@ service cloud.firestore {
     function expenseOk(d) {
       return d.keys().hasOnly(['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares',
                                'involved', 'notes', 'deleted', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt',
-                               'rev', 'status', 'postedRev', 'rejectReason', 'processedAt'])
+                               'rev', 'status', 'postedRev', 'rejectReason', 'processedAt', 'kind'])
+        && d.get('kind', 'expense') in ['expense', 'payment']
         && d.description is string && d.description.size() > 0 && d.description.size() <= 120
         && d.amount is int && d.amount > 0 && d.amount <= 100000000000
         && d.currency is string && d.currency.matches('^[A-Z]{3}$')
@@ -172,10 +173,11 @@ service cloud.firestore {
         && d.updatedBy == me() && d.updatedAt == request.time;
     }
     // Fora de squad: quem grava participa. Em squad: quem grava é membro ativo, o squad está ativo
-    // e todo participante é (ou foi) membro.
+    // (pagamentos também valem em squad encerrado, para dar para quitar) e todo participante é (ou foi) membro.
     function expenseScopeOk(d) {
       return (d.groupId == null && me() in d.involved)
-        || (d.groupId is string && inGroup(d.groupId) && groupDoc(d.groupId).status == 'active'
+        || (d.groupId is string && inGroup(d.groupId)
+            && (groupDoc(d.groupId).status == 'active' || d.get('kind', 'expense') == 'payment')
             && d.involved.hasOnly(groupDoc(d.groupId).members.keys()));
     }
     function sameServerFields(n, o) {
@@ -200,6 +202,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.get('kind', 'expense') == resource.data.get('kind', 'expense')
         && sameServerFields(request.resource.data, resource.data)
         && (resource.data.groupId != null || me() in resource.data.involved);
       // Não há exclusão definitiva pelo app: excluir é marcar deleted, e dá para restaurar

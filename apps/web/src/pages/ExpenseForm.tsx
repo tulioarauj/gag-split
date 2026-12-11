@@ -1,6 +1,6 @@
 // Lançar uma conta (ou editar). As partes são calculadas ao vivo pelo domínio, o mesmo código que o servidor usa.
 import { useMemo, useState, type FormEvent } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { doc } from 'firebase/firestore';
 import {
   computeShares, CURRENCIES, dayKeyOf, isDayKey, itemsTotal, parseAmount, PERCENT_TOTAL, SPLIT_MODES, toInputValue,
@@ -27,6 +27,8 @@ export function ExpenseFormPage() {
   if (id) {
     if (ex.loading || !data.ready) return <Spinner />;
     if (!ex.data) return <EmptyState art={<Icon name="receipt" size={44} />} title="Despesa não encontrada." />;
+    // Pagamento não se edita: estorna e registra de novo (fica tudo no histórico)
+    if (ex.data.kind === 'payment') return <Navigate to={`/despesa/${id}`} replace />;
     const g = ex.data.groupId ? data.groups.find(x => x.id === ex.data!.groupId) ?? data.pastGroups.find(x => x.id === ex.data!.groupId) : undefined;
     return <ExpenseForm key={id} existing={ex.data as Expense} group={g ?? null} />;
   }

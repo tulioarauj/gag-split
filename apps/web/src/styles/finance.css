@@ -71,3 +71,26 @@
 .debt-line { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-5); border-top: 1px solid var(--line); font-size: var(--fs-sm); }
 .debt-line:first-child { border-top: 0; }
 .debt-line b { font-weight: var(--fw-semibold); }
+
+/* ---------- Acertos (Fase 3) ---------- */
+.list-item--mine { background: rgba(106, 13, 173, .14); }
+.pay-route { display: flex; align-items: center; justify-content: center; gap: var(--s-3); flex-wrap: wrap; }
+.pay-route > span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.pix { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: rgba(0, 0, 0, .35); }
+/* QR sempre escuro sobre branco (os leitores dos bancos precisam do contraste) */
+.pix__qr { align-self: center; width: min(240px, 70vw); background: #fff; border-radius: var(--r-md); padding: 6px; line-height: 0; }
+.pix__qr svg { width: 100%; height: auto; }
+
+/* Celebração: dourado só aqui (quitação) */
+.celebrate { position: fixed; inset: 0; z-index: calc(var(--z-sheet) + 10); display: grid; place-items: center; background: rgba(0, 0, 0, .55); animation: fade var(--t-med) var(--ease); }
+.celebrate__badge { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); text-align: center; padding: var(--s-6) var(--s-8); border-radius: var(--r-xl); background: #121212; border: 1px solid rgba(255, 215, 0, .5); box-shadow: 0 0 60px rgba(255, 215, 0, .25); animation: pop var(--t-slow) var(--ease); max-width: 88vw; }
+.celebrate__badge > span { font-size: 44px; }
+.celebrate__badge strong { font: var(--fw-bold) var(--fs-xl)/1.2 var(--font-display); color: var(--gold); }
+.celebrate__badge small { color: var(--ink-2); }
+.celebrate__sparks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.celebrate__sparks span { position: absolute; left: var(--x); top: -24px; color: var(--gold); font-size: var(--s); animation: spark-fall var(--d) var(--ease) var(--delay) forwards; }
+@keyframes spark-fall { to { transform: translateY(110vh) rotate(260deg); opacity: .2; } }
+@keyframes pop { from { transform: scale(.85); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .celebrate__sparks { display: none; } .celebrate__badge { animation: none; } }
+[data-motion='reduced'] .celebrate__sparks { display: none; }
+[data-motion='reduced'] .celebrate__badge { animation: none; }

@@ -3,9 +3,11 @@
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { randomBytes } from 'node:crypto';
-import { nextPairDocs, touchedPairDocs, type Applied, type PairDoc } from './balances.js';
+import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { diffDelta, groupContribution } from './balances.js';
+import { readPairs, writePairs } from './expenses.js';
 import {
-  balanceIsZero, cleanName, GROUP_MEMBERS_MAX, newGhostId, nextAdmin, type Balances, type GroupDoc, type GroupMember,
+  cleanName, GROUP_MEMBERS_MAX, groupSettled, newGhostId, nextAdmin, personSettled, type Balances, type GroupDoc, type GroupMember,
 } from '@gagsplit/domain';
 
 const INVITE_DAYS = 30;
@@ -93,7 +95,7 @@ async function removeFrom(me: string, groupId: string, target: string) {
     if (!m || !m.active) throw new HttpsError('not-found', 'Essa pessoa não está no squad.');
     if (target !== me && g.members[me]?.role !== 'admin') throw new HttpsError('permission-denied', 'Só admins tiram outras pessoas do squad.');
     const b = ((await tx.get(db().doc(`groupBalances/${groupId}`))).data()?.byCurrency ?? {}) as Balances;
-    if (!balanceIsZero(b, target)) {
+    if (!personSettled(b, target, g.simplify)) {
       throw new HttpsError('failed-precondition', target === me
         ? 'Acerte seu saldo no squad antes de sair. Sem migué! 💅'
         : 'Essa pessoa ainda tem saldo no squad. Acertem antes de tirá-la.');
@@ -174,48 +176,75 @@ export const joinGroup = onCall(async req => {
 
 /**
  * Apaga um squad encerrado para sempre: despesas (com histórico), convites, saldos e o próprio squad.
- * Só admin, só squad encerrado e só com todos os saldos zerados: assim ninguém perde uma dívida em aberto.
- * Antes de apagar, tira o efeito de cada despesa dos saldos entre pessoas (pairBalances), uma por transação.
- * Se a função cair no meio, chamar de novo continua de onde parou (cada efeito retirado já sai do razão).
+ * Só admin, só squad encerrado e só quite (na visão do squad): assim ninguém perde uma dívida em aberto.
+ * Antes, retira dos saldos entre pessoas o que o squad somava neles.
  */
 export const deleteGroup = onCall({ timeoutSeconds: 540 }, async req => {
   const me = uidOf(req);
   const groupId = str(req.data?.groupId, 'groupId');
   const gref = db().doc(`groups/${groupId}`);
-  const g = (await gref.get()).data() as GroupDoc | undefined;
-  if (!g) throw new HttpsError('not-found', 'Squad não encontrado.');
-  if (!g.members[me]?.active || g.members[me].role !== 'admin') throw new HttpsError('permission-denied', 'Só admins apagam o squad.');
-  if (g.status !== 'archived') throw new HttpsError('failed-precondition', 'Encerre o squad antes de apagar.');
-  const b = ((await db().doc(`groupBalances/${groupId}`).get()).data()?.byCurrency ?? {}) as Balances;
-  if (Object.keys(g.members).some(id => !balanceIsZero(b, id))) {
-    throw new HttpsError('failed-precondition', 'Ainda há saldo em aberto neste squad. Acertem (ou excluam as despesas) antes de apagar.');
-  }
+  const gbRef = db().doc(`groupBalances/${groupId}`);
+  await db().runTransaction(async tx => {
+    const g = (await tx.get(gref)).data() as GroupDoc | undefined;
+    if (!g) throw new HttpsError('not-found', 'Squad não encontrado.');
+    if (!g.members[me]?.active || g.members[me].role !== 'admin') throw new HttpsError('permission-denied', 'Só admins apagam o squad.');
+    if (g.status !== 'archived') throw new HttpsError('failed-precondition', 'Encerre o squad antes de apagar.');
+    const gbData = (await tx.get(gbRef)).data();
+    const b = (gbData?.byCurrency ?? {}) as Balances;
+    if (!groupSettled(b, g.simplify)) {
+      throw new HttpsError('failed-precondition', 'Ainda há saldo em aberto neste squad. Acertem (ou excluam as despesas) antes de apagar.');
+    }
+    // Tira a contribuição do squad dos saldos entre pessoas e zera os saldos do squad, numa transação só
+    const writes = await readPairs(tx, diffDelta(groupContribution(b, gbData?.appliedSimplify === true), {}));
+    writePairs(tx, writes);
+    tx.delete(gbRef);
+  });
 
-  // 1. Retira cada despesa dos saldos entre pessoas
-  const ledgers = await db().collection('ledgerCurrent').where('groupId', '==', groupId).get();
-  for (const l of ledgers.docs) {
-    await db().runTransaction(async tx => {
-      const s = await tx.get(l.ref);
-      if (!s.exists) return;
-      const old = s.data() as Applied;
-      const ids = touchedPairDocs(old, null);
-      const snaps = await Promise.all(ids.map(id => tx.get(db().doc(`pairBalances/${id}`))));
-      const cur: Record<string, PairDoc | undefined> = {};
-      snaps.forEach((x, i) => { cur[ids[i]] = x.exists ? (x.data() as PairDoc) : undefined; });
-      for (const [id, pd] of Object.entries(nextPairDocs(cur, old, null))) {
-        const ref = db().doc(`pairBalances/${id}`);
-        if (pd) tx.set(ref, { ...pd, updatedAt: FieldValue.serverTimestamp() }); else tx.delete(ref);
-      }
-      tx.delete(l.ref);
-    });
-  }
-
-  // 2. Despesas (com o histórico), convites, saldos do squad e, por último, o squad
-  const exps = await db().collection('expenses').where('groupId', '==', groupId).get();
-  for (const e of exps.docs) await db().recursiveDelete(e.ref);
-  const invites = await db().collection('invitations').where('groupId', '==', groupId).get();
-  await Promise.all(invites.docs.map(i => i.ref.delete()));
-  await db().doc(`groupBalances/${groupId}`).delete();
+  // Depois: razão, despesas (com o histórico), convites e, por último, o squad
+  const bw = db().bulkWriter();
+  for (const l of (await db().collection('ledgerCurrent').where('groupId', '==', groupId).get()).docs) bw.delete(l.ref);
+  for (const i of (await db().collection('invitations').where('groupId', '==', groupId).get()).docs) bw.delete(i.ref);
+  await bw.close();
+  for (const e of (await db().collection('expenses').where('groupId', '==', groupId).get()).docs) await db().recursiveDelete(e.ref);
   await gref.delete();
   return { ok: true };
+});
+
+/**
+ * Quando "simplificar dívidas" muda (ou um squad antigo ainda reflete os pares crus), troca nos saldos entre
+ * pessoas a contribuição do squad pela da visão nova, na mesma transação que marca a visão aplicada.
+ */
+export const onGroupUpdate = onDocumentUpdated('groups/{gid}', async event => {
+  const gid = event.params.gid;
+  await db().runTransaction(async tx => {
+    const g = (await tx.get(db().doc(`groups/${gid}`))).data() as GroupDoc | undefined;
+    const gbRef = db().doc(`groupBalances/${gid}`);
+    const gbData = (await tx.get(gbRef)).data();
+    if (!g || !gbData) return;
+    const applied = gbData.appliedSimplify === true;
+    if (applied === (g.simplify === true)) return;
+    const b = (gbData.byCurrency ?? {}) as Balances;
+    const writes = await readPairs(tx, diffDelta(groupContribution(b, applied), groupContribution(b, g.simplify === true)));
+    writePairs(tx, writes);
+    tx.update(gbRef, { appliedSimplify: g.simplify === true, updatedAt: FieldValue.serverTimestamp() });
+  });
+});
+
+/**
+ * Chave Pix de quem vai receber, para montar o copia e cola. A chave é privada: só sai para quem tem conta
+ * com a pessoa (amiga, mesmo squad ativo, ou saldo entre as duas).
+ */
+export const getPix = onCall(async req => {
+  const me = uidOf(req);
+  const uid = str(req.data?.uid, 'uid');
+  if (uid === me) throw new HttpsError('invalid-argument', 'Essa é a sua própria chave.');
+  const [friend, pair, shared] = await Promise.all([
+    db().doc(`users/${me}/friends/${uid}`).get(),
+    db().doc(`pairBalances/${me < uid ? `${me}_${uid}` : `${uid}_${me}`}`).get(),
+    db().collection('groups').where('memberIds', 'array-contains', me).get(),
+  ]);
+  const inSquad = shared.docs.some(d => (d.data() as GroupDoc).memberIds.includes(uid));
+  if (!friend.exists && !pair.exists && !inSquad) throw new HttpsError('permission-denied', 'Vocês não têm contas em comum.');
+  const u = (await db().doc(`users/${uid}`).get()).data();
+  return { name: cleanName(u?.name) || 'Diva', pix: u?.pix ?? null };
 });

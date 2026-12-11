@@ -34,7 +34,12 @@ export function ExpenseDetailPage() {
   const uid = user!.uid;
   const name = (pid: string) => (pid === uid ? 'Você' : data.person(pid).name);
   const group = e.groupId ? data.groups.find(g => g.id === e.groupId) ?? data.pastGroups.find(g => g.id === e.groupId) : null;
-  const canEdit = e.groupId ? !!data.groups.find(g => g.id === e.groupId && g.status === 'active') : e.involved.includes(uid);
+  const isPayment = e.kind === 'payment';
+  const payFrom = e.payers[0]?.id ?? '', payTo = e.shares[0]?.id ?? '';
+  // Pagamentos também valem em squad encerrado (para dar para quitar e estornar)
+  const canEdit = e.groupId
+    ? !!data.groups.find(g => g.id === e.groupId && g.memberIds.includes(uid) && (g.status === 'active' || isPayment))
+    : e.involved.includes(uid);
   const st = syncStateOf(e);
   const myShare = e.shares.find(s => s.id === uid)?.amount ?? 0;
   const myPaid = e.payers.find(p => p.id === uid)?.amount ?? 0;
@@ -44,7 +49,9 @@ export function ExpenseDetailPage() {
     setBusy(true);
     await setDeleted(user!, e!, !e!.deleted);
     setBusy(false);
-    toast(e!.deleted ? 'Despesa restaurada.' : 'Despesa excluída. Dá para restaurar aqui mesmo.', 'success');
+    toast(isPayment
+      ? (e!.deleted ? 'Pagamento registrado de novo.' : 'Pagamento estornado: o saldo voltou ao que era.')
+      : (e!.deleted ? 'Despesa restaurada.' : 'Despesa excluída. Dá para restaurar aqui mesmo.'), 'success');
   }
 
   return (
@@ -54,7 +61,9 @@ export function ExpenseDetailPage() {
           <p className="topbar__eyebrow">
             {group ? <Link to={`/squads/${group.id}`}>{group.name}</Link> : 'Sem squad'} · {formatDay(e.date)}
           </p>
-          <h1 style={e.deleted ? { textDecoration: 'line-through', color: 'var(--mute)' } : undefined}>{e.description}</h1>
+          <h1 style={e.deleted ? { textDecoration: 'line-through', color: 'var(--mute)' } : undefined}>
+            {isPayment ? `💸 ${name(payFrom)} pagou ${name(payTo)}` : e.description}
+          </h1>
         </div>
         <SyncBadge state={st} />
       </header>
@@ -67,6 +76,13 @@ export function ExpenseDetailPage() {
         <div className="banner"><Icon name="refresh" /><span className="grow">{st === 'local' ? 'Salva no aparelho. Vai para o servidor quando houver conexão.' : 'Conferindo no servidor…'} Só entra nos saldos depois de confirmada.</span></div>
       ) : null}
 
+      {isPayment ? (
+        <section className="card card--hero">
+          <p className="hero-balance__label">{e.deleted ? 'Pagamento estornado' : 'Pagamento'}</p>
+          <p className={`amount ${e.deleted ? '' : 'amount--settled'}`}>{money(e.amount, e.currency)}</p>
+          <p className="muted" style={{ marginTop: 8 }}>{name(payFrom)} → {name(payTo)}</p>
+        </section>
+      ) : (
       <section className="card card--hero">
         <p className="hero-balance__label">Total</p>
         <p className="amount">{money(e.amount, e.currency)}</p>
@@ -76,7 +92,9 @@ export function ExpenseDetailPage() {
           </p>
         ) : null}
       </section>
+      )}
 
+      {isPayment ? null : (<>
       <section className="card card--flush" aria-label="Quem pagou">
         <p className="card__title" style={{ padding: '16px 20px 0' }}>Quem pagou</p>
         {e.payers.map(p => (
@@ -103,15 +121,19 @@ export function ExpenseDetailPage() {
           </div>
         ) : null}
       </section>
+      </>)}
 
       {e.notes ? <section className="card"><p className="card__title">Observações</p><p style={{ whiteSpace: 'pre-wrap' }}>{e.notes}</p></section> : null}
 
       {canEdit ? (
         <div className="stack-sm">
-          {!e.deleted ? <Button onClick={() => nav(`/despesa/${e.id}/editar`)}><Icon name="edit" size={20} /> Editar</Button> : null}
+          {!e.deleted && !isPayment ? <Button onClick={() => nav(`/despesa/${e.id}/editar`)}><Icon name="edit" size={20} /> Editar</Button> : null}
           <Button variant={e.deleted ? 'brand' : 'danger'} busy={busy} onClick={toggleDelete}>
-            <Icon name={e.deleted ? 'restore' : 'trash'} size={20} /> {e.deleted ? 'Restaurar despesa' : 'Excluir despesa'}
+            <Icon name={e.deleted ? 'restore' : 'trash'} size={20} /> {isPayment
+              ? (e.deleted ? 'Desfazer estorno' : 'Estornar pagamento')
+              : (e.deleted ? 'Restaurar despesa' : 'Excluir despesa')}
           </Button>
+          {isPayment && !e.deleted ? <p className="muted" style={{ fontSize: 12 }}>Valor errado? Estorne e registre de novo com o valor certo.</p> : null}
         </div>
       ) : null}
 

@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query, where } from 'firebase/firestore';
 import {
-  CURRENCIES, GROUP_TYPES, balanceIsZero, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupType,
+  CURRENCIES, GROUP_TYPES, groupView, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { addGhost, addMember, callError, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
@@ -15,6 +15,7 @@ import { useLiveDoc, useLiveQuery } from '../state/live';
 import { Avatar, Button, EmptyState, Field, Sheet, Spinner, Switch, TextInput } from '../components/ui';
 import { Amount, money } from '../components/finance';
 import { ExpenseList } from '../components/ExpenseList';
+import { GroupSettleSheet } from '../components/settle';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
 
@@ -97,7 +98,7 @@ function CreateGroupSheet({ onClose }: { onClose: () => void }) {
 }
 
 type Tab = 'despesas' | 'saldos' | 'membros';
-type SheetKind = '' | 'add' | 'ghost' | 'settings' | 'invite';
+type SheetKind = '' | 'add' | 'ghost' | 'settings' | 'invite' | 'settle';
 
 export function GroupDetailPage() {
   const { gid = '' } = useParams();
@@ -120,13 +121,17 @@ export function GroupDetailPage() {
   const isAdmin = isMember && g.members[uid]?.role === 'admin';
   const open = isMember && g.status === 'active';
   const balances = bal.data?.byCurrency ?? {};
+  // O que a tela mostra: simplificado ou não, como o squad estiver configurado
+  const view = groupView(balances, g.simplify);
+  const photoOf = (id: string) => g.members[id]?.photo ?? '';
+  const anyDebt = Object.values(view).some(e => Object.keys(e.pairs).length);
   const name = (id: string) => (id === uid ? 'Você' : g.members[id]?.name ?? data.person(id).name);
   const list = exps.data as Expense[];
   const totalSpent: Record<string, number> = {};
   for (const e of list) if (!e.deleted && e.status !== 'rejected') totalSpent[e.currency] = (totalSpent[e.currency] ?? 0) + e.amount;
 
   async function leave() {
-    if (!balanceIsZero(balances, uid)) { toast('Acerte seu saldo no squad antes de sair. Sem migué! 💅', 'error'); return; }
+    if (!personSettled(balances, uid, g!.simplify)) { toast('Acerte seu saldo no squad antes de sair. Sem migué! 💅', 'error'); return; }
     if (!confirm(`Sair do squad "${g!.name}"? O histórico continua visível para você.`)) return;
     setBusy(true);
     try { await leaveGroup({ groupId: gid }); toast('Você saiu do squad.', 'success'); nav('/squads'); }
@@ -146,7 +151,10 @@ export function GroupDetailPage() {
       {g.description ? <p className="ink-2">{g.description}</p> : null}
       {!isMember ? <div className="banner">Você saiu deste squad. Dá para ver o histórico, mas não lançar nem editar.</div> : null}
 
-      <MyGroupBalance balances={balances} me={uid} nameOf={name} />
+      <MyGroupBalance balances={view} me={uid} nameOf={name} />
+      {isMember && anyDebt ? (
+        <Button variant="gold" onClick={() => setSheet('settle')}><Icon name="check" size={20} /> Quitar contas</Button>
+      ) : null}
 
       {open ? (
         <div className="row">
@@ -176,7 +184,7 @@ export function GroupDetailPage() {
         )
       ) : null}
 
-      {tab === 'saldos' ? <GroupBalances balances={balances} nameOf={name} photoOf={id => g.members[id]?.photo ?? ''} /> : null}
+      {tab === 'saldos' ? <GroupBalances balances={view} simplify={g.simplify} nameOf={name} photoOf={photoOf} /> : null}
 
       {tab === 'membros' ? (
         <div className="stack">
@@ -211,6 +219,7 @@ export function GroupDetailPage() {
       {sheet === 'ghost' ? <GhostSheet gid={gid} onClose={() => setSheet('')} /> : null}
       {sheet === 'invite' ? <InviteSheet group={g} onClose={() => setSheet('')} /> : null}
       {sheet === 'settings' ? <SettingsSheet group={g} onClose={() => setSheet('')} /> : null}
+      {sheet === 'settle' ? <GroupSettleSheet groupId={gid} balances={balances} simplify={g.simplify} nameOf={name} photoOf={photoOf} onClose={() => setSheet('')} /> : null}
     </div>
   );
 }
@@ -236,8 +245,8 @@ function MyGroupBalance({ balances, me, nameOf }: { balances: Balances; me: stri
   );
 }
 
-/** Saldos de todo mundo e quem deve a quem (sem simplificação; a simplificação chega na Fase 3). */
-function GroupBalances({ balances, nameOf, photoOf }: { balances: Balances; nameOf: (id: string) => string; photoOf: (id: string) => string }) {
+/** Saldos de todo mundo e quem deve a quem (na visão do squad: simplificada ou não). */
+function GroupBalances({ balances, simplify, nameOf, photoOf }: { balances: Balances; simplify: boolean; nameOf: (id: string) => string; photoOf: (id: string) => string }) {
   const cur = Object.keys(balances);
   if (!cur.length) return <EmptyState art={<Icon name="sparkle" size={44} style={{ color: 'var(--gold)' }} />} title="Tudo em dia.">Ninguém deve nada a ninguém neste squad. Amizade blindada. ✨</EmptyState>;
   return (
@@ -256,7 +265,7 @@ function GroupBalances({ balances, nameOf, photoOf }: { balances: Balances; name
                 </div>
               ))}
             </div>
-            <p className="card__title" style={{ marginTop: 8 }}>Quem deve a quem</p>
+            <p className="card__title" style={{ marginTop: 8 }}>Quem deve a quem{simplify ? ' (simplificado)' : ''}</p>
             <div className="card card--flush">
               {Object.entries(e.pairs).map(([k, v]) => {
                 const [x, y] = splitPairKey(k);
@@ -396,7 +405,7 @@ function SettingsSheet({ group, onClose }: { group: Group; onClose: () => void }
             {CURRENCIES.map(c => <option key={c}>{c}</option>)}
           </select>
         )}</Field>
-        <Switch label="Simplificar dívidas" hint="Sugere menos pagamentos para acertar o squad (chega na próxima atualização)." checked={simplify} onChange={setSimplify} />
+        <Switch label="Simplificar dívidas" hint="Acerta o squad com menos Pix: cada pessoa paga ou recebe o mínimo, sem mudar quanto cada uma deve no total." checked={simplify} onChange={setSimplify} />
         <Button type="submit" variant="primary">Salvar</Button>
         <Button variant={group.status === 'active' ? 'danger' : 'brand'} onClick={toggleArchive}>
           {group.status === 'active' ? 'Encerrar squad' : 'Reabrir squad'}

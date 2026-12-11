@@ -7,10 +7,12 @@ import { FieldValue, getFirestore, type DocumentReference, type Transaction } fr
 import {
   activeMemberIds, changedFields, validateExpense, type Balances, type ExpenseDoc, type GroupDoc,
 } from '@gagsplit/domain';
-import { nextGroupBalances, nextPairDocs, touchedPairDocs, type Applied, type PairDoc } from './balances.js';
+import {
+  applyPairDelta, nextGroupBalances, pairDeltaFor, pairDocId, touchedPairDocs, type Applied, type PairDelta, type PairDoc,
+} from './balances.js';
 
-const INPUT_KEYS = ['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares', 'involved', 'notes', 'deleted'] as const;
-const snapshotOf = (d: ExpenseDoc) => Object.fromEntries(INPUT_KEYS.map(k => [k, d[k]]));
+const INPUT_KEYS = ['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares', 'involved', 'notes', 'deleted', 'kind'] as const;
+const snapshotOf = (d: ExpenseDoc) => Object.fromEntries(INPUT_KEYS.map(k => [k, d[k] ?? null]));
 
 export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event => {
   const after = event.data?.after.data() as ExpenseDoc | undefined;
@@ -38,19 +40,22 @@ export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event =>
 
     // Quem pode participar: membros ativos do squad (+ quem estava na versão aceita, mesmo se saiu),
     // ou, fora de squad, quem criou e as amigas dela.
+    // Pagamento fora de squad também vale com quem deixou de ser amiga, se ainda há saldo entre as duas.
     const allowed = new Set<string>();
-    let groupRef: DocumentReference | null = null;
+    let g: GroupDoc | undefined;
     if (d.groupId) {
-      groupRef = db.doc(`groups/${d.groupId}`);
-      const g = (await tx.get(groupRef)).data() as GroupDoc | undefined;
+      g = (await tx.get(db.doc(`groups/${d.groupId}`))).data() as GroupDoc | undefined;
       if (!g) return reject(tx, ref, 'Squad não encontrado.');
       activeMemberIds(g).forEach(id => allowed.add(id));
-      (old?.involved ?? []).forEach(id => { if (g.members[id]) allowed.add(id); });
+      (old?.involved ?? []).forEach(id => { if (g!.members[id]) allowed.add(id); });
     } else {
       allowed.add(d.createdBy);
       const others = d.involved.filter(id => id !== d.createdBy);
       const fs = await Promise.all(others.map(id => tx.get(db.doc(`users/${d.createdBy}/friends/${id}`))));
-      fs.forEach((f, i) => { if (f.exists) allowed.add(others[i]); });
+      const owed = d.kind === 'payment'
+        ? await Promise.all(others.map(id => tx.get(db.doc(`pairBalances/${pairDocId(d.createdBy, id)}`))))
+        : [];
+      fs.forEach((f, i) => { if (f.exists || owed[i]?.exists) allowed.add(others[i]); });
     }
 
     let next: Applied | null = null;
@@ -62,23 +67,41 @@ export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event =>
 
     // Leituras dos saldos tocados (todas antes das gravações)
     const gbRef = d.groupId ? db.doc(`groupBalances/${d.groupId}`) : null;
-    const gb = gbRef ? (((await tx.get(gbRef)).data()?.byCurrency ?? {}) as Balances) : {};
-    const pairIds = touchedPairDocs(old, next);
-    const pairSnaps = await Promise.all(pairIds.map(id => tx.get(db.doc(`pairBalances/${id}`))));
-    const pairCur: Record<string, PairDoc | undefined> = {};
-    pairSnaps.forEach((s, i) => { pairCur[pairIds[i]] = s.exists ? (s.data() as PairDoc) : undefined; });
+    const gbData = gbRef ? (await tx.get(gbRef)).data() : undefined;
+    const gb = (gbData?.byCurrency ?? {}) as Balances;
+    const gbNext = nextGroupBalances(gb, old, next);
+    // Visão que os saldos entre pessoas refletem hoje (ausente = pares crus, como era antes da Fase 3)
+    const simplifyBefore = gbData?.appliedSimplify === true;
+    const simplifyAfter = g?.simplify === true;
+    const delta = pairDeltaFor({ old, next, gbBefore: gb, gbAfter: gbNext, simplifyBefore, simplifyAfter });
+    const pairWrites = await readPairs(tx, delta);
 
     // Gravações
-    if (gbRef) tx.set(gbRef, { byCurrency: nextGroupBalances(gb, old, next), updatedAt: FieldValue.serverTimestamp() });
-    for (const [id, pd] of Object.entries(nextPairDocs(pairCur, old, next))) {
-      const pref = db.doc(`pairBalances/${id}`);
-      if (pd) tx.set(pref, { ...pd, updatedAt: FieldValue.serverTimestamp() }); else tx.delete(pref);
-    }
+    if (gbRef) tx.set(gbRef, { byCurrency: gbNext, appliedSimplify: simplifyAfter, updatedAt: FieldValue.serverTimestamp() });
+    writePairs(tx, pairWrites);
     if (next) tx.set(lref, next); else tx.delete(lref);
     tx.update(ref, { status: 'posted', postedRev: d.rev, rejectReason: FieldValue.delete(), processedAt: FieldValue.serverTimestamp() });
   });
   logger.info('despesa processada', { eid, rev: after.rev });
 });
+
+/** Lê os documentos de saldo entre pessoas que um delta toca e devolve como ficam (null = apagar). */
+export async function readPairs(tx: Transaction, delta: PairDelta): Promise<Record<string, PairDoc | null>> {
+  const db = getFirestore();
+  const ids = touchedPairDocs(delta);
+  const snaps = await Promise.all(ids.map(id => tx.get(db.doc(`pairBalances/${id}`))));
+  const cur: Record<string, PairDoc | undefined> = {};
+  snaps.forEach((s, i) => { cur[ids[i]] = s.exists ? (s.data() as PairDoc) : undefined; });
+  return applyPairDelta(cur, delta);
+}
+
+export function writePairs(tx: Transaction, writes: Record<string, PairDoc | null>) {
+  const db = getFirestore();
+  for (const [id, pd] of Object.entries(writes)) {
+    const ref = db.doc(`pairBalances/${id}`);
+    if (pd) tx.set(ref, { ...pd, updatedAt: FieldValue.serverTimestamp() }); else tx.delete(ref);
+  }
+}
 
 function reject(tx: Transaction, ref: DocumentReference, reason: string) {
   logger.warn('despesa recusada', { path: ref.path, reason });

@@ -13,7 +13,7 @@ Sem anúncios e sem limites artificiais. Instalável no Android, no iPhone e no 
 |---|---|---|
 | 1. Fundação | Monorepo, design system, logo e ícones, login (Google e e-mail), confirmação de e-mail, perfil, chave Pix, preferências, LGPD, PWA, regras com testes | ✅ |
 | 2. Financeiro | Amigas, squads, pessoas sem conta, convites, despesas, 6 formas de divisão, vários pagadores, histórico, saldos (Cloud Functions), LGPD estendida | ✅ |
-| 3. Pagamentos | Acertos, parciais, estornos, simplificação de dívidas, cobranças, celebração | ⏳ |
+| 3. Pagamentos | Acertos, parciais, estornos, simplificação de dívidas, Pix copia e cola, cobranças, celebração | ✅ |
 | 4. Avançado | Recorrências, categorias, comentários, notificações, comprovantes, busca, relatórios, multimoedas | ⏳ |
 | 5. Sincronização | Fila offline própria, conflitos, push, instalação e atualização | ⏳ |
 | 6. Qualidade | Testes de ponta a ponta, segurança, acessibilidade, desempenho, deploy | ⏳ |
@@ -31,8 +31,8 @@ apps/web/              App (Vite + React + TypeScript + vite-plugin-pwa)
   src/pages/           Telas
   src/styles/          Tokens (cores, tipografia, espaço, movimento), base, componentes, layout
   test/                Testes do app
-packages/domain/       Regras puras (dinheiro, datas, perfil, Pix, divisões, razão, despesas, squads). Sem Firebase. Tudo testado.
-functions/             Cloud Functions: gatilho das despesas (saldos), squads, convites e exclusão de conta
+packages/domain/       Regras puras (dinheiro, datas, perfil, Pix, divisões, razão, despesas, squads, acertos). Sem Firebase. Tudo testado.
+functions/             Cloud Functions: gatilho das despesas e pagamentos (saldos), squads, convites, Pix e exclusão de conta
 tests/rules/           Testes das regras do Firestore (emulador)
 assets/brand/          Logo-fonte (SVG)
 tools/icons.mjs        Gera os ícones PNG a partir do logo
@@ -59,6 +59,7 @@ cp apps/web/.env.example apps/web/.env.local   # preencha com a configuração d
 | `npm run typecheck` | Verificação de tipos |
 | `npm run build` | Build de produção em `apps/web/dist` |
 | `npm run icons` | Regera os ícones a partir de `assets/brand/logo.svg` |
+| `npm run og` | Regera a miniatura dos links compartilhados (`apps/web/public/og-image.jpg`, usa o Edge) |
 | `npm run deploy` | Build e publicação no Firebase Hosting |
 | `npm run deploy:all` | Build e publicação de Hosting, regras/índices do Firestore e Functions |
 

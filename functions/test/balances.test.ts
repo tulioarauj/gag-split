@@ -1,8 +1,10 @@
 // Atualização dos saldos materializados (o que o gatilho grava). Casos 10 (exclusão), 14 (moedas diferentes)
 // e a base da idempotência (16): aplicar a mesma troca old -> next sempre leva ao mesmo resultado.
 import { describe, expect, it } from 'vitest';
-import { computeShares, expenseEffect, type Balances, type SplitSpec } from '@gagsplit/domain';
-import { nextGroupBalances, nextPairDocs, touchedPairDocs, type Applied, type PairDoc } from '../src/balances';
+import { computeShares, expenseEffect, settlementEffect, suggestTransfers, groupView, type Balances, type SplitSpec } from '@gagsplit/domain';
+import {
+  applyPairDelta, diffDelta, groupContribution, nextGroupBalances, pairDeltaFor, touchedPairDocs, type Applied, type PairDoc,
+} from '../src/balances';
 
 const eq = (ids: string[]): SplitSpec => ({ mode: 'equal', entries: ids.map(id => ({ id, value: 1 })) });
 function applied(groupId: string | null, currency: string, payer: string, amount: number, ids: string[], rev = 1): Applied {
@@ -48,31 +50,91 @@ describe('saldos do squad', () => {
 });
 
 describe('saldos entre pessoas (pairBalances)', () => {
-  it('somam despesas de squads e de fora de squads', () => {
-    const inGroup = applied('g1', 'BRL', 'ana', 1000, ['ana', 'bia']);
-    const outside = applied(null, 'BRL', 'ana', 600, ['ana', 'bia']);
+  /** Simula o gatilho: saldos do squad, visão aplicada e documentos de pares. */
+  function world() {
+    let gb: Balances = {};
+    let applied = false;
     let docs: Record<string, PairDoc | undefined> = {};
-    const step = (old: Applied | null, next: Applied | null) => {
-      const r = nextPairDocs(docs, old, next);
-      docs = { ...docs, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v ?? undefined])) };
+    const commit = (w: Record<string, PairDoc | null>) => {
+      docs = { ...docs, ...Object.fromEntries(Object.entries(w).map(([k, v]) => [k, v ?? undefined])) };
+      for (const k of Object.keys(docs)) if (!docs[k]) delete docs[k];
     };
-    step(null, inGroup);
-    step(null, outside);
-    expect(docs.ana_bia).toEqual({ ids: ['ana', 'bia'], byCurrency: { BRL: 800 } }); // bia deve 8,00 a ana
-    step(inGroup, null);
-    expect(docs.ana_bia?.byCurrency).toEqual({ BRL: 300 });
+    return {
+      get docs() { return docs; },
+      get gb() { return gb; },
+      step(old: Applied | null, next: Applied | null, simplify = false) {
+        const after = (old?.groupId || next?.groupId) ? nextGroupBalances(gb, old, next) : gb;
+        commit(applyPairDelta(docs, pairDeltaFor({ old, next, gbBefore: gb, gbAfter: after, simplifyBefore: applied, simplifyAfter: simplify })));
+        if (old?.groupId || next?.groupId) { gb = after; applied = simplify; }
+      },
+      toggle(simplify: boolean) {
+        commit(applyPairDelta(docs, diffDelta(groupContribution(gb, applied), groupContribution(gb, simplify))));
+        applied = simplify;
+      },
+    };
+  }
+  const pay = (from: string, to: string, amount: number, rev = 1): Applied =>
+    ({ groupId: 'g1', currency: 'BRL', rev, involved: [from, to], effect: settlementEffect(from, to, amount) });
+
+  it('somam despesas de squads e de fora de squads', () => {
+    const w = world();
+    const inGroup = applied('g1', 'BRL', 'ana', 1000, ['ana', 'bia']);
+    w.step(null, inGroup);
+    w.step(null, applied(null, 'BRL', 'ana', 600, ['ana', 'bia']));
+    expect(w.docs.ana_bia).toEqual({ ids: ['ana', 'bia'], byCurrency: { BRL: 800 } }); // bia deve 8,00 a ana
+    w.step(inGroup, null);
+    expect(w.docs.ana_bia?.byCurrency).toEqual({ BRL: 300 });
   });
 
   it('documento zerado é apagado (null)', () => {
     const a = applied(null, 'BRL', 'ana', 1000, ['ana', 'bia']);
-    const created = nextPairDocs({}, null, a).ana_bia!;
+    const created = applyPairDelta({}, pairDeltaFor({ old: null, next: a })).ana_bia!;
     expect(created.byCurrency).toEqual({ BRL: 500 });
-    expect(nextPairDocs({ ana_bia: created }, a, null)).toEqual({ ana_bia: null });
+    expect(applyPairDelta({ ana_bia: created }, pairDeltaFor({ old: a, next: null }))).toEqual({ ana_bia: null });
   });
 
   it('membros sem conta não geram saldo global', () => {
     const a = applied('g1', 'BRL', 'ana', 900, ['ana', 'g_fantasma000001', 'bia']);
-    expect(touchedPairDocs(null, a)).toEqual(['ana_bia']);
-    expect(Object.keys(nextPairDocs({}, null, a))).toEqual(['ana_bia']);
+    const d = pairDeltaFor({ old: null, next: a, gbBefore: {}, gbAfter: nextGroupBalances({}, null, a) });
+    expect(touchedPairDocs(d)).toEqual(['ana_bia']);
+  });
+
+  it('squad simplificado: quitar com as transferências sugeridas zera os saldos entre as amigas', () => {
+    const w = world();
+    w.step(null, applied('g1', 'BRL', 'ana', 3000, ['ana', 'bia', 'cris']), true);
+    w.step(null, applied('g1', 'BRL', 'bia', 3000, ['ana', 'bia', 'cris']), true);
+    // Na visão simplificada só a cris deve (10 para cada uma)
+    expect(Object.keys(w.docs).sort()).toEqual(['ana_cris', 'bia_cris']);
+    const ts = suggestTransfers(groupView(w.gb, true).BRL, false);
+    ts.forEach((t, i) => w.step(null, { ...pay(t.from, t.to, t.amount), rev: i + 10 }, true));
+    expect(w.docs).toEqual({});
+  });
+
+  it('ligar e desligar "simplificar" troca a contribuição sem perder nada', () => {
+    const w = world();
+    w.step(null, applied('g1', 'BRL', 'ana', 1000, ['bia']));
+    w.step(null, applied('g1', 'BRL', 'bia', 1000, ['cris']));
+    const raw = JSON.stringify(w.docs);
+    expect(Object.keys(w.docs).sort()).toEqual(['ana_bia', 'bia_cris']); // cru: bia deve à ana, cris deve à bia
+    w.toggle(true);
+    expect(Object.keys(w.docs)).toEqual(['ana_cris']); // simplificado: cris paga direto à ana
+    w.toggle(false);
+    expect(JSON.stringify(w.docs)).toBe(raw);
+  });
+
+  it('squad legado (pares crus) migra na primeira movimentação com simplificar ligado', () => {
+    const w = world();
+    w.step(null, applied('g1', 'BRL', 'ana', 1000, ['bia']));          // aplicado cru
+    w.step(null, applied('g1', 'BRL', 'bia', 1000, ['cris']));
+    w.step(null, applied('g1', 'BRL', 'cris', 200, ['cris', 'ana']), true); // agora simplificado
+    const net = w.gb.BRL.net;
+    const sum: Record<string, number> = {};
+    for (const d of Object.values(w.docs)) for (const [c, v] of Object.entries(d!.byCurrency)) {
+      expect(c).toBe('BRL');
+      sum[d!.ids[0]] = (sum[d!.ids[0]] ?? 0) + v;
+      sum[d!.ids[1]] = (sum[d!.ids[1]] ?? 0) - v;
+    }
+    for (const id of Object.keys(net)) expect(sum[id] ?? 0).toBe(net[id]);
+    expect(Object.keys(w.docs).length).toBeLessThanOrEqual(2);
   });
 });
