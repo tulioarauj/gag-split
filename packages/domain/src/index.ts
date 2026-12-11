@@ -9,3 +9,7 @@ export * from './expense';
 export * from './group';
 export * from './settle';
 export * from './pix';
+export * from './category';
+export * from './report';
+export * from './merge';
+export * from './recurrence';

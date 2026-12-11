@@ -164,6 +164,50 @@ describe('despesas', () => {
     await assertFails(updateDoc(doc(as('bia'), 'expenses/p3'), { kind: 'expense', rev: 2, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(doc(as('bia'), 'expenses/p3'), { deleted: true, rev: 2, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
   });
+  it('comentários: quem vê comenta e apaga só os seus; ninguém edita', async () => {
+    await seed('expenses/e1', { ...expense(), createdAt: null, updatedAt: null });
+    const c = { by: 'bia', text: 'Valeu, amiga!', at: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(as('bia'), 'expenses/e1/comments/c1'), c));
+    await assertSucceeds(getDoc(doc(as('cris'), 'expenses/e1/comments/c1'))); // ex-membro ainda lê o histórico
+    await assertFails(setDoc(doc(as('estranha'), 'expenses/e1/comments/c2'), { ...c, by: 'estranha' }));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1/comments/c3'), c)); // em nome de outra pessoa
+    await assertFails(setDoc(doc(as('bia'), 'expenses/e1/comments/c4'), { ...c, text: 'x'.repeat(501) }));
+    await assertFails(updateDoc(doc(as('bia'), 'expenses/e1/comments/c1'), { text: 'editado' }));
+    await assertFails(deleteDoc(doc(as('ana'), 'expenses/e1/comments/c1')));
+    await assertSucceeds(deleteDoc(doc(as('bia'), 'expenses/e1/comments/c1')));
+  });
+  it('notificações: só a dona lê e marca como lida; o app não cria', async () => {
+    await seed('users/ana/notifications/n1', { type: 'expense', title: 'x', body: '', link: '/', read: false, at: null });
+    await assertSucceeds(getDoc(doc(as('ana'), 'users/ana/notifications/n1')));
+    await assertFails(getDoc(doc(as('bia'), 'users/ana/notifications/n1')));
+    await assertSucceeds(updateDoc(doc(as('ana'), 'users/ana/notifications/n1'), { read: true }));
+    await assertFails(updateDoc(doc(as('ana'), 'users/ana/notifications/n1'), { title: 'outro' }));
+    await assertFails(setDoc(doc(as('bia'), 'users/ana/notifications/n2'), { type: 'x', title: 'spam', body: '', link: '/', read: false, at: null }));
+    await assertSucceeds(deleteDoc(doc(as('ana'), 'users/ana/notifications/n1')));
+  });
+  it('repetições: o app não cria parcela nem muda o vínculo; quem está no squad lê; ninguém grava', async () => {
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1'), expense({ recurrence: { id: 'r1', n: 1, of: 3 } })));
+    await seed('expenses/rec_r1_0', { ...expense(), createdAt: null, updatedAt: null, status: 'posted', postedRev: 1, recurrence: { id: 'r1', n: 1, of: 3 } });
+    await assertSucceeds(updateDoc(doc(as('bia'), 'expenses/rec_r1_0'), { description: 'Geladeira (1/3)', rev: 2, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('bia'), 'expenses/rec_r1_0'), { recurrence: null, rev: 3, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
+    await seed('recurrences/r1', { groupId: 'g1', involved: ['ana', 'bia'], active: true, nextDate: '2027-01-01', createdBy: 'ana' });
+    await assertSucceeds(getDoc(doc(as('bia'), 'recurrences/r1')));
+    await assertFails(getDoc(doc(as('estranha'), 'recurrences/r1')));
+    await assertFails(updateDoc(doc(as('ana'), 'recurrences/r1'), { active: false }));
+    await assertFails(setDoc(doc(as('ana'), 'recurrences/r2'), { groupId: 'g1', involved: ['ana'], active: true }));
+  });
+  it('comprovantes: quem vê a despesa anexa e lê; só quem enviou apaga; ficha bem formada', async () => {
+    await seed('expenses/e1', { ...expense(), createdAt: null, updatedAt: null, status: 'posted', postedRev: 1 });
+    const ok = { by: 'bia', file: 'AbCdEfGhIjKlMnOpQrSt.jpg', name: 'nota.jpg', type: 'image/jpeg', size: 1200, at: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(as('bia'), 'expenses/e1/receipts/AbCdEfGhIjKlMnOpQrSt'), ok));
+    await assertFails(setDoc(doc(as('estranha'), 'expenses/e1/receipts/X1cdEfGhIjKlMnOpQrSt'), { ...ok, by: 'estranha', file: 'X1cdEfGhIjKlMnOpQrSt.jpg' }));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1/receipts/Y1cdEfGhIjKlMnOpQrSt'), { ...ok, file: 'Y1cdEfGhIjKlMnOpQrSt.jpg' })); // em nome da Bia
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1/receipts/Z1cdEfGhIjKlMnOpQrSt'), { ...ok, by: 'ana', file: 'outro.jpg' }));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1/receipts/W1cdEfGhIjKlMnOpQrSt'), { ...ok, by: 'ana', file: 'W1cdEfGhIjKlMnOpQrSt.exe', type: 'application/x-msdownload' }));
+    await assertSucceeds(getDoc(doc(as('cris'), 'expenses/e1/receipts/AbCdEfGhIjKlMnOpQrSt')));
+    await assertFails(deleteDoc(doc(as('ana'), 'expenses/e1/receipts/AbCdEfGhIjKlMnOpQrSt')));
+    await assertSucceeds(deleteDoc(doc(as('bia'), 'expenses/e1/receipts/AbCdEfGhIjKlMnOpQrSt')));
+  });
   it('ninguém lê o razão interno', async () => {
     await seed('ledgerCurrent/exp_e1', { rev: 1 });
     await assertFails(getDoc(doc(as('ana'), 'ledgerCurrent/exp_e1')));

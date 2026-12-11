@@ -36,7 +36,7 @@ function PixBox({ to, toName, amount }: { to: string; toName: string; amount: nu
 
   if (st.loading) return <Spinner label="Buscando a chave Pix" />;
   if (st.error) return <p className="muted">{st.error}</p>;
-  if (!st.pix) return <p className="muted">{toName} ainda não cadastrou uma chave Pix. Combine direto com ela.</p>;
+  if (!st.pix) return <p className="muted">{toName} ainda não cadastrou uma chave Pix. Combinem direto.</p>;
   return (
     <div className="pix">
       <p className="card__title">Pague com Pix</p>
@@ -195,7 +195,7 @@ function SquadDebt({ gid, simplify, me, other, report }: { gid: string; simplify
   return null;
 }
 
-/** Acertar com uma amiga: o que está em aberto em cada squad em comum e fora de squads. */
+/** Acertar com uma amizade: o que está em aberto em cada squad em comum e fora de squads. */
 export function FriendSettleSheet({ fid, onClose }: { fid: string; onClose: () => void }) {
   const { user } = useSession();
   const data = useData();
@@ -206,7 +206,7 @@ export function FriendSettleSheet({ fid, onClose }: { fid: string; onClose: () =
   const report = useMemo(() => (gid: string, v: Record<string, number> | null) => setBySquad(s => ({ ...s, [gid]: v })), []);
   const loading = shared.some(g => bySquad[g.id] === undefined || bySquad[g.id] === null);
 
-  // Fora de squad = saldo total com ela menos o que está nos squads
+  // Fora de squad = saldo total com a pessoa menos o que está nos squads
   const outside: Record<string, number> = { ...data.balanceWith(fid) };
   for (const v of Object.values(bySquad)) for (const [c, x] of Object.entries(v ?? {})) {
     outside[c] = (outside[c] ?? 0) - x;

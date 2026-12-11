@@ -4,6 +4,7 @@ import {
   collection, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { searchTerm } from '@gagsplit/domain';
 import { emailHash, type UserDoc } from './account';
 
 export interface Friend { name: string; photo: string }
@@ -18,6 +19,16 @@ export async function findByEmail(email: string): Promise<{ uid: string; name: s
   const s = await getDocs(query(collection(db, 'profiles'), where('emailHash', '==', h), limit(1)));
   const d = s.docs[0];
   return d ? { uid: d.id, name: d.data().name, photo: d.data().photo ?? '' } : null;
+}
+
+export interface PersonHit { uid: string; name: string; photo: string; nick?: string }
+
+/** Busca por nome ou @nick (só quem aceita aparecer na busca), até 10 pessoas. Precisa de 2+ letras. */
+export async function searchPeople(q: string): Promise<PersonHit[]> {
+  const t = searchTerm(q);
+  if (t.length < 2) return [];
+  const s = await getDocs(query(collection(db, 'profiles'), where('searchable', '==', true), where('searchKeys', 'array-contains', t), limit(10)));
+  return s.docs.map(d => ({ uid: d.id, name: d.data().name, photo: d.data().photo ?? '', nick: d.data().nick }));
 }
 
 export async function getProfile(uid: string): Promise<Profile | null> {

@@ -3,6 +3,7 @@ import { isCurrency, isMinor } from './money';
 import { isDayKey, type DayKey } from './dates';
 import { computeShares, MAX_PARTICIPANTS, splitIds, type Share, type SplitSpec } from './split';
 import { expenseEffect, type Effect } from './ledger';
+import { isCategory, type CategoryId } from './category';
 
 export const DESC_MAX = 120;
 export const NOTES_MAX = 1000;
@@ -29,6 +30,8 @@ export interface ExpenseInput {
   deleted: boolean;
   /** Ausente nos registros antigos = 'expense' */
   kind?: ExpenseKind;
+  /** Só em despesas; ausente = sem categoria (aparece como "Outros" nos relatórios) */
+  category?: CategoryId;
 }
 
 export interface ExpenseDoc extends ExpenseInput {
@@ -38,6 +41,8 @@ export interface ExpenseDoc extends ExpenseInput {
   status: ExpenseStatus;
   postedRev?: number;
   rejectReason?: string;
+  /** Parcela de uma repetição (gravado só pelo servidor) */
+  recurrence?: { id: string; n: number; of: number | null };
   // createdAt, updatedAt, processedAt: Timestamps do Firestore (fora do domínio)
 }
 
@@ -73,6 +78,7 @@ export function validateExpense(d: ExpenseInput, allowed?: Set<string>): Validat
   if (d.payers.reduce((a, p) => a + p.amount, 0) !== d.amount) return bad('O que cada um pagou precisa somar o total da despesa.');
 
   if (d.kind !== undefined && d.kind !== 'expense' && d.kind !== 'payment') return bad('Tipo de registro inválido.');
+  if (d.category !== undefined && (d.kind === 'payment' || !isCategory(d.category))) return bad('Categoria inválida.');
   if (d.kind === 'payment') {
     const to = d.split?.entries?.[0]?.id;
     if (d.payers.length !== 1 || d.split?.mode !== 'exact' || d.split.entries?.length !== 1) return bad('Um pagamento vai de uma pessoa para outra.');
@@ -122,7 +128,7 @@ export function buildPayment(p: {
 /** Campos que contam como alteração no histórico (nomes legíveis para a tela). */
 export const EXPENSE_FIELDS: Record<string, string> = {
   description: 'descrição', amount: 'valor', currency: 'moeda', date: 'data', payers: 'quem pagou',
-  split: 'divisão', notes: 'observações', deleted: 'exclusão', groupId: 'squad',
+  split: 'divisão', notes: 'observações', deleted: 'exclusão', groupId: 'squad', category: 'categoria',
 };
 
 /** Quais campos mudaram entre duas versões (para o histórico). */

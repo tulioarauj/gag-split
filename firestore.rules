@@ -49,17 +49,24 @@ service cloud.firestore {
 
     // Perfil público (para quem está logado): nome, foto e o hash do e-mail
     // (busca exata por e-mail na Fase 2, sem expor o endereço). Mesmo padrão do Xilo Lib.
+    // nick (opcional nos perfis antigos) precisa ser um handle da própria pessoa, gravado junto (getAfter)
     function profileOk(d) {
-      return d.keys().hasOnly(['name', 'photo', 'emailHash', 'updatedAt'])
+      return d.keys().hasOnly(['name', 'photo', 'emailHash', 'updatedAt', 'nick', 'searchKeys', 'searchable'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 60
         && photoOk(d)
         && d.emailHash is string && d.emailHash.matches('^[0-9a-f]{64}$')
+        // @nick é obrigatório e precisa ser da própria pessoa (handles/{nick}.uid)
+        && d.nick is string && d.nick.matches('^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$')
+        && getAfter(/databases/$(database)/documents/handles/$(d.nick)).data.uid == me()
+        && (!('searchKeys' in d) || (d.searchKeys is list && d.searchKeys.size() <= 120))
+        && (!('searchable' in d) || d.searchable is bool)
         && d.updatedAt == request.time;
     }
     match /profiles/{uid} {
       allow get: if signedIn();
-      // Busca exata por e-mail: where emailHash == hash, limit 1 (nome e foto já são visíveis a quem está logado)
-      allow list: if signedIn() && request.query.limit == 1;
+      // Busca exata por e-mail (where emailHash == hash, limit 1) ou por nome/@nick só de quem aceita aparecer
+      // (where searchable == true, searchKeys array-contains termo, até 10). Nome e foto já são visíveis a quem está logado.
+      allow list: if signedIn() && (request.query.limit == 1 || (request.query.limit <= 10 && resource.data.searchable == true));
       allow create, update: if isOwner(uid) && profileOk(request.resource.data);
       allow delete: if isOwner(uid);
     }
@@ -88,6 +95,21 @@ service cloud.firestore {
     }
     // A amizade só nasce de um pedido aceito: ninguém se põe sozinho na lista de amigas de outra pessoa
     // (e despesas fora de squad só podem envolver amigas, conferido no servidor).
+    // @nick único: handles/{nick} = { uid }. Cria quem ainda não tem dono; apaga só a dona (ao trocar de nick).
+    match /handles/{nick} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == me()
+        && nick.matches('^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$');
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // Notificações: só as Cloud Functions criam; a pessoa lê, marca como lida e apaga as suas.
+    match /users/{uid}/notifications/{nid} {
+      allow read, delete: if isOwner(uid);
+      allow update: if isOwner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool;
+    }
+
     match /users/{uid}/friends/{fid} {
       allow read: if isOwner(uid);
       // Quem aceita grava na própria lista (o pedido veio de fid para mim)...
@@ -157,8 +179,9 @@ service cloud.firestore {
     function expenseOk(d) {
       return d.keys().hasOnly(['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares',
                                'involved', 'notes', 'deleted', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt',
-                               'rev', 'status', 'postedRev', 'rejectReason', 'processedAt', 'kind'])
+                               'rev', 'status', 'postedRev', 'rejectReason', 'processedAt', 'kind', 'category', 'recurrence'])
         && d.get('kind', 'expense') in ['expense', 'payment']
+        && (!('category' in d) || (d.category is string && d.category.size() <= 20))
         && d.description is string && d.description.size() > 0 && d.description.size() <= 120
         && d.amount is int && d.amount > 0 && d.amount <= 100000000000
         && d.currency is string && d.currency.matches('^[A-Z]{3}$')
@@ -183,10 +206,16 @@ service cloud.firestore {
     function sameServerFields(n, o) {
       return n.get('postedRev', null) == o.get('postedRev', null)
         && n.get('rejectReason', null) == o.get('rejectReason', null)
-        && n.get('processedAt', null) == o.get('processedAt', null);
+        && n.get('processedAt', null) == o.get('processedAt', null)
+        && n.get('recurrence', null) == o.get('recurrence', null);
     }
     function canReadExpense(d) {
       return signedIn() && (me() in d.involved || (d.groupId != null && wasInGroup(d.groupId)));
+    }
+    // Repetições (contas fixas e parcelas): só o servidor grava; lê quem está nelas ou no squad
+    match /recurrences/{rid} {
+      allow read: if signedIn() && (me() in resource.data.involved
+        || (resource.data.groupId != null && inGroup(resource.data.groupId)));
     }
     match /expenses/{eid} {
       allow read: if canReadExpense(resource.data);
@@ -194,7 +223,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == me() && request.resource.data.createdAt == request.time
         && request.resource.data.rev == 1 && request.resource.data.deleted == false
         && !('postedRev' in request.resource.data) && !('rejectReason' in request.resource.data)
-        && !('processedAt' in request.resource.data);
+        && !('processedAt' in request.resource.data) && !('recurrence' in request.resource.data);
       // Edição, exclusão (deleted = true) e restauração: a revisão sobe de 1 em 1. Duas edições a partir
       // da mesma versão: a segunda é recusada (conflito visível, nada é sobrescrito em silêncio).
       allow update: if signedIn() && expenseOk(request.resource.data) && expenseScopeOk(request.resource.data)
@@ -208,6 +237,28 @@ service cloud.firestore {
       // Não há exclusão definitiva pelo app: excluir é marcar deleted, e dá para restaurar
       match /history/{hid} {
         allow read: if canReadExpense(get(/databases/$(database)/documents/expenses/$(eid)).data);
+      }
+      // Comprovantes: o arquivo fica no Storage (receipts/{eid}/{file}); aqui só a ficha. Quem enviou apaga.
+      match /receipts/{rid} {
+        allow read: if canReadExpense(get(/databases/$(database)/documents/expenses/$(eid)).data);
+        allow create: if canReadExpense(get(/databases/$(database)/documents/expenses/$(eid)).data)
+          && request.resource.data.keys().hasOnly(['by', 'file', 'name', 'type', 'size', 'at'])
+          && request.resource.data.by == me() && request.resource.data.at == request.time
+          && request.resource.data.file is string && request.resource.data.file.matches('^' + rid + '[.](jpg|png|webp|pdf)$')
+          && request.resource.data.name is string && request.resource.data.name.size() <= 100
+          && request.resource.data.type in ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+          && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 10485760;
+        allow delete: if signedIn() && resource.data.by == me();
+      }
+      // Comentários: quem vê a despesa lê e comenta; cada pessoa apaga só os próprios. Não se edita.
+      match /comments/{cid} {
+        allow read: if canReadExpense(get(/databases/$(database)/documents/expenses/$(eid)).data);
+        allow create: if canReadExpense(get(/databases/$(database)/documents/expenses/$(eid)).data)
+          && request.resource.data.keys().hasOnly(['by', 'text', 'at'])
+          && request.resource.data.by == me() && request.resource.data.at == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500;
+        allow delete: if signedIn() && resource.data.by == me();
       }
     }
   }

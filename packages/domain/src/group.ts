@@ -8,7 +8,7 @@ export const GROUP_TYPES: { id: GroupType; label: string; emoji: string }[] = [
   { id: 'home', label: 'Casa', emoji: '🏠' },
   { id: 'couple', label: 'Casal', emoji: '💞' },
   { id: 'family', label: 'Família', emoji: '👨‍👩‍👧' },
-  { id: 'friends', label: 'Amigas', emoji: '💅' },
+  { id: 'friends', label: 'Galera', emoji: '💅' },
   { id: 'event', label: 'Evento', emoji: '🎉' },
   { id: 'other', label: 'Outro', emoji: '✨' },
 ];
@@ -23,6 +23,8 @@ export interface GroupMember {
   kind: 'user' | 'ghost';   // ghost = pessoa sem conta, cadastrada pelo nome
   role: 'admin' | 'member';
   active: boolean;          // false = saiu do squad (continua no histórico)
+  /** Pessoa sem conta que assumiu uma conta: o id dela virou este (continua aqui só para o histórico). */
+  mergedInto?: string;
 }
 
 export interface GroupDoc {

@@ -2,7 +2,7 @@
 
 **Dívida paga. Diva plena.** ✨
 
-App (PWA) para dividir e acertar despesas compartilhadas com amigas, casais, famílias, repúblicas e viagens.
+App (PWA) para dividir e acertar despesas compartilhadas com amizades, casais, famílias, repúblicas e viagens.
 Sem anúncios e sem limites artificiais. Instalável no Android, no iPhone e no computador, e funciona sem internet.
 
 > Amiga, eu te amo, mas me paga. 💅
@@ -12,9 +12,9 @@ Sem anúncios e sem limites artificiais. Instalável no Android, no iPhone e no 
 | Fase | Conteúdo | Situação |
 |---|---|---|
 | 1. Fundação | Monorepo, design system, logo e ícones, login (Google e e-mail), confirmação de e-mail, perfil, chave Pix, preferências, LGPD, PWA, regras com testes | ✅ |
-| 2. Financeiro | Amigas, squads, pessoas sem conta, convites, despesas, 6 formas de divisão, vários pagadores, histórico, saldos (Cloud Functions), LGPD estendida | ✅ |
+| 2. Financeiro | Amizades, squads, pessoas sem conta, convites, despesas, 6 formas de divisão, vários pagadores, histórico, saldos (Cloud Functions), LGPD estendida | ✅ |
 | 3. Pagamentos | Acertos, parciais, estornos, simplificação de dívidas, Pix copia e cola, cobranças, celebração | ✅ |
-| 4. Avançado | Recorrências, categorias, comentários, notificações, comprovantes, busca, relatórios, multimoedas | ⏳ |
+| 4. Avançado | Repetições e parcelas, categorias, comentários, notificações, comprovantes, busca, relatórios, @nick, busca de pessoas, assumir lugar de quem estava sem conta. Multimoedas (câmbio) fica para depois | ✅ (no preview) |
 | 5. Sincronização | Fila offline própria, conflitos, push, instalação e atualização | ⏳ |
 | 6. Qualidade | Testes de ponta a ponta, segurança, acessibilidade, desempenho, deploy | ⏳ |
 
@@ -26,7 +26,7 @@ As decisões de arquitetura estão em [docs/adr](docs/adr).
 apps/web/              App (Vite + React + TypeScript + vite-plugin-pwa)
   public/              Ícones, favicon, termos e política de privacidade
   src/lib/             Firebase, conta (login, perfil, Pix, LGPD), amizades, squads, despesas e textos de erro
-  src/state/           Sessão, consultas ao vivo e dados compartilhados (squads, amigas, saldos)
+  src/state/           Sessão, consultas ao vivo e dados compartilhados (squads, amizades, saldos)
   src/components/      Design system: botões, campos, folhas, avisos, ícones, shell, PWA
   src/pages/           Telas
   src/styles/          Tokens (cores, tipografia, espaço, movimento), base, componentes, layout

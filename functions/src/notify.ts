@@ -1,0 +1,84 @@
+// Notificações dentro do app (users/{uid}/notifications). Parte pura: quem recebe e o texto.
+// Ids determinísticos (evento + revisão): reentregas do mesmo evento não duplicam nada.
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { formatMoney, isGhost, type ExpenseDoc } from '@gagsplit/domain';
+
+export type NotifType = 'expense' | 'payment' | 'comment' | 'friend' | 'squad';
+export interface Notif { to: string; id: string; type: NotifType; title: string; body: string; link: string; actor: string }
+
+/** Notificações ficam 90 dias (política de TTL no campo expireAt). */
+const KEEP_DAYS = 90;
+
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+const quote = (s: string) => `“${cut(s, 60)}”`;
+const realOthers = (ids: Iterable<string>, actor: string) => [...new Set(ids)].filter(id => id !== actor && !isGhost(id));
+
+/**
+ * O que avisar quando uma despesa ou pagamento é aceito pelo servidor (before = versão aceita anterior).
+ * `name` resolve nomes; `squad` é o nome do squad (ou null fora de squad).
+ */
+export function expenseNotifs(eid: string, before: ExpenseDoc | undefined, after: ExpenseDoc, name: (id: string) => string, squad: string | null): Notif[] {
+  const actor = after.updatedBy;
+  const who = name(actor);
+  const where = squad ?? 'Fora de squads';
+  const link = `/despesa/${eid}`;
+  const action = after.rev === 1 ? 'create' : after.deleted && !before?.deleted ? 'delete' : !after.deleted && before?.deleted ? 'restore' : 'edit';
+  const recipients = realOthers([...after.involved, ...(before?.involved ?? [])], actor);
+  const money = (v: number) => formatMoney(v, after.currency);
+  const id = (to: string) => `exp_${eid}_r${after.rev}_${to}`;
+
+  if (after.kind === 'payment') {
+    const from = after.payers[0]?.id ?? '', to = after.shares[0]?.id ?? '';
+    return recipients.map(r => {
+      let title: string;
+      if (action === 'delete') title = `${who} estornou um pagamento de ${money(after.amount)}`;
+      else if (action === 'restore') title = `${who} desfez o estorno de um pagamento de ${money(after.amount)}`;
+      else if (r === to) title = actor === from ? `${who} te pagou ${money(after.amount)} 💸` : `${who} registrou que ${name(from)} te pagou ${money(after.amount)}`;
+      else if (r === from) title = actor === to ? `${who} confirmou que recebeu ${money(after.amount)} de você` : `${who} registrou seu pagamento de ${money(after.amount)} para ${name(to)}`;
+      else title = `${who} registrou um pagamento de ${money(after.amount)}`;
+      return { to: r, id: id(r), type: 'payment' as const, title, body: where, link, actor };
+    });
+  }
+
+  const verb = { create: 'lançou', edit: 'editou', delete: 'excluiu', restore: 'restaurou' }[action];
+  return recipients.map(r => {
+    const share = after.shares.find(s => s.id === r)?.amount ?? 0;
+    const paid = after.payers.find(p => p.id === r)?.amount ?? 0;
+    const mine = paid - share;
+    const detail = after.deleted ? 'Saiu dos saldos.'
+      : mine < 0 ? `Sua parte: ${money(-mine)}` : mine > 0 ? `Você tem a receber ${money(mine)}` : 'Você está quite nesta conta.';
+    return { to: r, id: id(r), type: 'expense' as const, title: `${who} ${verb} ${quote(after.description)}`, body: `${where} · ${detail}`, link, actor };
+  });
+}
+
+/** Comentário novo: avisa quem está na despesa (menos quem comentou). */
+export function commentNotifs(eid: string, cid: string, e: ExpenseDoc, by: string, text: string, name: (id: string) => string): Notif[] {
+  const title = e.kind === 'payment' ? `${name(by)} comentou num pagamento` : `${name(by)} comentou em ${quote(e.description)}`;
+  return realOthers(e.involved, by).map(r => ({
+    to: r, id: `com_${eid}_${cid}_${r}`, type: 'comment', title, body: cut(text, 120), link: `/despesa/${eid}`, actor: by,
+  }));
+}
+
+/** Grava as notificações (fora das transações financeiras: um aviso que falha não desfaz um saldo). */
+export async function deliver(list: Notif[]) {
+  if (!list.length) return;
+  const db = getFirestore();
+  const b = db.batch();
+  const expireAt = Timestamp.fromMillis(Date.now() + KEEP_DAYS * 864e5);
+  for (const n of list) {
+    b.set(db.doc(`users/${n.to}/notifications/${n.id}`), {
+      type: n.type, title: n.title, body: n.body, link: n.link, actor: n.actor, read: false, at: FieldValue.serverTimestamp(), expireAt,
+    });
+  }
+  await b.commit();
+}
+
+/** Nomes do perfil público (para os textos). `known` traz nomes já à mão (ex.: membros do squad, sem conta incluídos). */
+export async function namesOf(ids: string[], known: Record<string, string> = {}): Promise<(id: string) => string> {
+  const db = getFirestore();
+  const real = [...new Set(ids)].filter(id => id && !isGhost(id) && !known[id]);
+  const snaps = real.length ? await db.getAll(...real.map(id => db.doc(`profiles/${id}`))) : [];
+  const map = new Map<string, string>(Object.entries(known));
+  for (const s of snaps) map.set(s.id, (s.data()?.name as string | undefined) || 'Alguém');
+  return (id: string) => (map.get(id) ?? 'Alguém').split(' ')[0];
+}

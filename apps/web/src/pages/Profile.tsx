@@ -1,9 +1,10 @@
-// Perfil: dados, chave Pix, preferências, segurança, seus dados (LGPD) e sair.
+// Perfil: dados, @nick, busca por nome, chave Pix, preferências, segurança, seus dados (LGPD) e sair.
 import { useEffect, useState, type FormEvent } from 'react';
-import { CURRENCIES, DELETED_NAME, formatPixKey, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
+import { CURRENCIES, DELETED_NAME, formatPixKey, NICK_MAX, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
 import { useSession } from '../state/session';
 import {
-  accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, saveName, savePix, savePrefs, sendReset,
+  accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, readProfile, saveName, saveNick, savePix, savePrefs,
+  sendReset, setSearchable, type PublicProfile,
 } from '../lib/account';
 import { authMsg, checkNewPassword, CONFIRM_WORD, confirmOk, isCancel } from '../lib/authCopy';
 import { Avatar, Button, Field, Sheet, Spinner, Switch, TextInput } from '../components/ui';
@@ -12,7 +13,7 @@ import { useToast } from '../components/Toasts';
 import { VERSION } from '../version';
 import { callError } from '../lib/groups';
 
-type SheetKind = '' | 'name' | 'pix' | 'password' | 'delete';
+type SheetKind = '' | 'name' | 'nick' | 'pix' | 'password' | 'delete';
 const errCode = (e: unknown) => (e as { code?: string }).code;
 
 const CURRENCY_NAMES: Record<string, string> = {
@@ -25,9 +26,13 @@ export function ProfilePage() {
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetKind>('');
   const [exporting, setExporting] = useState(false);
+  const [pub, setPub] = useState<PublicProfile | null>(null);
+  const uid = user?.uid;
+  const loadPub = () => { if (uid) void readProfile(uid).then(setPub).catch(() => undefined); };
+  useEffect(loadPub, [uid, data?.name]);
 
   // Link direto para a chave Pix (/perfil#pix, vindo do Início)
-  useEffect(() => { if (location.hash === '#pix') setSheet('pix'); }, []);
+  useEffect(() => { if (location.hash === '#pix') setSheet('pix'); if (location.hash === '#nick') setSheet('nick'); }, []);
 
   if (!user || !data) return <Spinner />;
   const kind = accountKind(user);
@@ -39,6 +44,7 @@ export function ProfilePage() {
         <Avatar name={data.name} photo={data.photo} size="lg" />
         <div>
           <h1>{data.name}</h1>
+          {pub?.nick ? <p className="ink-2">@{pub.nick}</p> : null}
           <p className="muted">{data.email}</p>
         </div>
       </header>
@@ -48,6 +54,11 @@ export function ProfilePage() {
         <button className="list-item" onClick={() => setSheet('name')}>
           <Icon name="user" />
           <span className="list-item__label">Nome<small>{data.name}</small></span>
+          <Icon name="chevron" className="list-item__chev" />
+        </button>
+        <button className="list-item" onClick={() => setSheet('nick')}>
+          <Icon name="sparkle" />
+          <span className="list-item__label">@nick<small>{pub?.nick ? `@${pub.nick}` : 'Escolha o seu'}</small></span>
           <Icon name="chevron" className="list-item__chev" />
         </button>
         <button className="list-item" onClick={() => setSheet('pix')} id="pix">
@@ -78,6 +89,11 @@ export function ProfilePage() {
               </select>
             )}
           </Field>
+          <Switch label="Aparecer na busca por nome" hint="Deixa as pessoas te acharem pelo nome ou @nick. Desligado, só te acham pelo e-mail exato ou pelo seu link."
+            checked={pub?.searchable ?? true} onChange={v => {
+              setPub(p => (p ? { ...p, searchable: v } : p));
+              setSearchable(user, data, v).catch(() => { toast('Não foi possível salvar. Verifique a conexão.', 'error'); loadPub(); });
+            }} />
           <Switch label="Menos animações" hint="Desliga confetes e transições (o sistema também pode pedir isso)."
             checked={prefs.reducedMotion} onChange={v => void savePrefs(user, { reducedMotion: v }, prefs)} />
           <Switch label="Aparelho compartilhado" hint="Não guarda seus dados neste aparelho. Funciona só com internet. Vale a partir da próxima abertura."
@@ -140,6 +156,7 @@ export function ProfilePage() {
       </div>
 
       {sheet === 'name' ? <NameSheet onClose={close} /> : null}
+      {sheet === 'nick' ? <NickSheet current={pub?.nick ?? ''} onClose={() => { close(); loadPub(); }} /> : null}
       {sheet === 'pix' ? <PixSheet onClose={close} /> : null}
       {sheet === 'password' ? <PasswordSheet onClose={close} /> : null}
       {sheet === 'delete' ? <DeleteSheet onClose={close} /> : null}
@@ -168,7 +185,36 @@ function NameSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="Seu nome" onClose={onClose}>
       <form className="stack" onSubmit={submit} noValidate>
         <TextInput label="Nome" value={name} onChange={e => setName(e.target.value)} maxLength={60} autoComplete="name" error={err}
-          hint="É assim que as amigas e os squads veem você." />
+          hint="É assim que suas amizades e os squads veem você." />
+        <Button type="submit" variant="primary" busy={busy}>Salvar</Button>
+      </form>
+    </Sheet>
+  );
+}
+
+function NickSheet({ current, onClose }: { current: string; onClose: () => void }) {
+  const { user, data } = useSession();
+  const toast = useToast();
+  const [nick, setNick] = useState(current);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!user || !data) return;
+    setBusy(true); setErr('');
+    try {
+      const bad = await saveNick(user, data, nick);
+      if (bad) { setErr(bad); return; }
+      toast('@nick atualizado.', 'success');
+      onClose();
+    } catch (e2) { console.error(e2); setErr('Não foi possível salvar. Verifique a conexão.'); } finally { setBusy(false); }
+  }
+  return (
+    <Sheet title="Seu @nick" onClose={onClose}>
+      <form className="stack" onSubmit={submit} noValidate>
+        <TextInput label="@nick" value={nick} onChange={e => setNick(e.target.value.replace(/^@/, '').toLowerCase())} maxLength={NICK_MAX}
+          autoCapitalize="none" autoComplete="username" spellCheck={false} error={err}
+          hint="Único no GagSplit. Letras sem acento, números, ponto ou _ (3 a 20)." />
         <Button type="submit" variant="primary" busy={busy}>Salvar</Button>
       </form>
     </Sheet>
