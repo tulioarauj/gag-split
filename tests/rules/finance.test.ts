@@ -150,6 +150,20 @@ describe('despesas', () => {
     await assertSucceeds(getDocs(query(collection(as('bia'), 'expenses'), where('groupId', '==', 'g1'))));
     await assertFails(getDocs(query(collection(as('estranha'), 'expenses'), where('groupId', '==', 'g1'))));
   });
+  it('pagamentos: valem em squad encerrado; despesa comum não; o tipo não muda numa edição', async () => {
+    const payment = expense({
+      kind: 'payment', description: 'Pagamento', amount: 4500, payers: [{ id: 'bia', amount: 4500 }],
+      split: { mode: 'exact', entries: [{ id: 'ana', value: 4500 }] }, shares: [{ id: 'ana', amount: 4500 }],
+      involved: ['bia', 'ana'], createdBy: 'bia', updatedBy: 'bia',
+    });
+    await seed('groups/g1', group({ status: 'archived' }));
+    await assertSucceeds(setDoc(doc(as('bia'), 'expenses/p1'), payment));
+    await assertFails(setDoc(doc(as('bia'), 'expenses/p2'), { ...payment, kind: 'outro' }));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1'), expense()));
+    await seed('expenses/p3', { ...payment, createdAt: null, updatedAt: null, status: 'posted', postedRev: 1 });
+    await assertFails(updateDoc(doc(as('bia'), 'expenses/p3'), { kind: 'expense', rev: 2, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(as('bia'), 'expenses/p3'), { deleted: true, rev: 2, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
+  });
   it('ninguém lê o razão interno', async () => {
     await seed('ledgerCurrent/exp_e1', { rev: 1 });
     await assertFails(getDoc(doc(as('ana'), 'ledgerCurrent/exp_e1')));

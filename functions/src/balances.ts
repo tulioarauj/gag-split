@@ -1,6 +1,10 @@
-// Parte pura do processamento de despesas: dado o efeito antigo e o novo, quais documentos de saldo mudam
-// e como. Sem Firebase: testada em functions/test.
-import { applyToBalances, isGhost, splitPairKey, type Balances, type Effect } from '@gagsplit/domain';
+// Parte pura do processamento de despesas e pagamentos: dado o que valia antes e o que vale depois,
+// quais documentos de saldo mudam e como. Sem Firebase: testada em functions/test.
+//
+// Saldo entre duas pessoas (pairBalances) = soma, em cada squad, de quanto uma deve à outra NA VISÃO DO SQUAD
+// (simplificada ou não, como o squad mostra) + o que ficou entre elas fora de squads. Assim, quitar um squad
+// com os pagamentos sugeridos também zera o saldo entre as amigas.
+import { applyToBalances, groupView, isGhost, splitPairKey, type Balances, type Effect } from '@gagsplit/domain';
 
 /** O que está valendo nos saldos por causa de um registro (ledgerCurrent/{fonte}). */
 export interface Applied {
@@ -14,21 +18,68 @@ export interface Applied {
 /** Saldo entre duas pessoas com conta (pairBalances/{a}_{b}, a < b). Valor > 0: b deve a a. */
 export interface PairDoc { ids: [string, string]; byCurrency: Record<string, number> }
 
+/** Pares por moeda: { BRL: { "x|y": valor } } (mesma convenção de Effect.pairs). */
+export type PairDelta = Record<string, Record<string, number>>;
+
 export const pairDocId = (a: string, b: string) => (a < b ? `${a}_${b}` : `${b}_${a}`);
 
-/** Pares entre pessoas com conta (fantasmas não têm saldo global, só no squad). */
-function realPairs(e: Effect): [string, number][] {
-  return Object.entries(e.pairs).filter(([k]) => {
-    const [x, y] = splitPairKey(k);
-    return !isGhost(x) && !isGhost(y);
-  });
+const realOnly = (pairs: Record<string, number>) => Object.fromEntries(Object.entries(pairs).filter(([k, v]) => {
+  const [x, y] = splitPairKey(k);
+  return v !== 0 && !isGhost(x) && !isGhost(y); // fantasmas não têm saldo global, só no squad
+}));
+
+/** O que um squad soma nos saldos entre pessoas, dada a visão (simplificada ou não). */
+export function groupContribution(b: Balances, simplify: boolean): PairDelta {
+  const out: PairDelta = {};
+  for (const [c, e] of Object.entries(groupView(b, simplify))) {
+    const p = realOnly(e.pairs);
+    if (Object.keys(p).length) out[c] = p;
+  }
+  return out;
 }
 
-/** Ids dos documentos pairBalances tocados pela troca old -> next. */
-export function touchedPairDocs(old: Applied | null, next: Applied | null): string[] {
+/** O que um registro de fora de squad soma nos saldos entre pessoas. */
+export function effectContribution(a: Applied | null): PairDelta {
+  if (!a || a.groupId) return {};
+  const p = realOnly(a.effect.pairs);
+  return Object.keys(p).length ? { [a.currency]: p } : {};
+}
+
+/** next - prev, só com o que mudou. */
+export function diffDelta(prev: PairDelta, next: PairDelta): PairDelta {
+  const out: PairDelta = {};
+  for (const c of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+    const a = prev[c] ?? {}, b = next[c] ?? {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      const d = (b[k] ?? 0) - (a[k] ?? 0);
+      if (d) (out[c] ??= {})[k] = d;
+    }
+  }
+  return out;
+}
+
+/** Ids dos documentos pairBalances que um delta toca. */
+export function touchedPairDocs(delta: PairDelta): string[] {
   const ids = new Set<string>();
-  for (const a of [old, next]) if (a) for (const [k] of realPairs(a.effect)) { const [x, y] = splitPairKey(k); ids.add(pairDocId(x, y)); }
+  for (const pairs of Object.values(delta)) for (const k of Object.keys(pairs)) { const [x, y] = splitPairKey(k); ids.add(pairDocId(x, y)); }
   return [...ids].sort();
+}
+
+/** Aplica um delta aos documentos atuais. Devolve só os tocados; null = documento zerado (apagar). */
+export function applyPairDelta(current: Record<string, PairDoc | undefined>, delta: PairDelta): Record<string, PairDoc | null> {
+  const out: Record<string, PairDoc> = {};
+  for (const [c, pairs] of Object.entries(delta)) {
+    for (const [k, v] of Object.entries(pairs)) {
+      const [x, y] = splitPairKey(k); // x < y: o doc é x_y e a convenção (y deve a x) é a mesma
+      const id = pairDocId(x, y);
+      const d = (out[id] ??= { ids: [x, y], byCurrency: { ...(current[id]?.byCurrency ?? {}) } });
+      const n = (d.byCurrency[c] ?? 0) + v;
+      if (n === 0) delete d.byCurrency[c]; else d.byCurrency[c] = n;
+    }
+  }
+  const res: Record<string, PairDoc | null> = {};
+  for (const [id, d] of Object.entries(out)) res[id] = Object.keys(d.byCurrency).length ? d : null;
+  return res;
 }
 
 /** Novo saldo do squad depois de trocar o efeito antigo pelo novo. */
@@ -39,29 +90,18 @@ export function nextGroupBalances(current: Balances, old: Applied | null, next: 
   return b;
 }
 
-/** Novos saldos entre pessoas (só os documentos tocados). Devolve null para documento zerado. */
-export function nextPairDocs(current: Record<string, PairDoc | undefined>, old: Applied | null, next: Applied | null): Record<string, PairDoc | null> {
-  const out: Record<string, PairDoc> = {};
-  const get = (id: string): PairDoc => {
-    if (!out[id]) {
-      const c = current[id];
-      const [a, b] = id.split('_') as [string, string];
-      out[id] = { ids: [a, b], byCurrency: { ...(c?.byCurrency ?? {}) } };
-    }
-    return out[id];
-  };
-  const apply = (ap: Applied | null, sign: 1 | -1) => {
-    if (!ap) return;
-    for (const [k, v] of realPairs(ap.effect)) {
-      const [x, y] = splitPairKey(k); // y deve v a x; x < y, então o doc é x_y e a convenção é a mesma
-      const d = get(pairDocId(x, y));
-      const n = (d.byCurrency[ap.currency] ?? 0) + sign * v;
-      if (n === 0) delete d.byCurrency[ap.currency]; else d.byCurrency[ap.currency] = n;
-    }
-  };
-  apply(old, -1);
-  apply(next, 1);
-  const res: Record<string, PairDoc | null> = {};
-  for (const [id, d] of Object.entries(out)) res[id] = Object.keys(d.byCurrency).length ? d : null;
-  return res;
+/**
+ * Delta dos saldos entre pessoas para um registro que muda de `old` para `next`.
+ * Em squad: diferença entre a contribuição do squad antes (com a visão aplicada até agora) e depois
+ * (com a visão atual do squad). Fora de squad: o efeito do próprio registro.
+ */
+export function pairDeltaFor(p: {
+  old: Applied | null; next: Applied | null;
+  gbBefore?: Balances; gbAfter?: Balances; simplifyBefore?: boolean; simplifyAfter?: boolean;
+}): PairDelta {
+  const inGroup = !!(p.old?.groupId || p.next?.groupId);
+  if (inGroup) {
+    return diffDelta(groupContribution(p.gbBefore ?? {}, !!p.simplifyBefore), groupContribution(p.gbAfter ?? {}, !!p.simplifyAfter));
+  }
+  return diffDelta(effectContribution(p.old), effectContribution(p.next));
 }

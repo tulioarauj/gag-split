@@ -10,6 +10,9 @@ export const MAX_PAYERS = 10;
 export const AMOUNT_MAX = 100_000_000_000; // 1 bilhão na unidade principal
 
 export type ExpenseStatus = 'pending' | 'posted' | 'rejected';
+/** expense: conta dividida; payment: acerto (quem está em payers pagou a quem está no split). */
+export type ExpenseKind = 'expense' | 'payment';
+export const kindOf = (d: { kind?: ExpenseKind }): ExpenseKind => d.kind ?? 'expense';
 
 /** Campos que o app grava (o servidor acrescenta postedRev, rejectReason e processedAt). */
 export interface ExpenseInput {
@@ -24,6 +27,8 @@ export interface ExpenseInput {
   involved: string[];
   notes: string;
   deleted: boolean;
+  /** Ausente nos registros antigos = 'expense' */
+  kind?: ExpenseKind;
 }
 
 export interface ExpenseDoc extends ExpenseInput {
@@ -67,6 +72,13 @@ export function validateExpense(d: ExpenseInput, allowed?: Set<string>): Validat
   if (d.payers.some(p => !p.id || !isMinor(p.amount) || p.amount <= 0)) return bad('Cada pagador precisa de um valor maior que zero.');
   if (d.payers.reduce((a, p) => a + p.amount, 0) !== d.amount) return bad('O que cada um pagou precisa somar o total da despesa.');
 
+  if (d.kind !== undefined && d.kind !== 'expense' && d.kind !== 'payment') return bad('Tipo de registro inválido.');
+  if (d.kind === 'payment') {
+    const to = d.split?.entries?.[0]?.id;
+    if (d.payers.length !== 1 || d.split?.mode !== 'exact' || d.split.entries?.length !== 1) return bad('Um pagamento vai de uma pessoa para outra.');
+    if (!to || to === d.payers[0].id) return bad('Escolha quem recebeu o pagamento.');
+  }
+
   const r = computeShares(d.amount, d.split);
   if (!r.ok) return r;
 
@@ -93,6 +105,18 @@ export function buildExpense(input: Omit<ExpenseInput, 'shares' | 'involved'>): 
   const value: ExpenseInput = { ...input, shares: r.shares, involved: involvedOf(input.payers, input.split) };
   const v = validateExpense(value);
   return v.ok ? { ok: true, value } : v;
+}
+
+/** Monta um pagamento (acerto): `from` pagou `amount` para `to`. */
+export function buildPayment(p: {
+  groupId: string | null; from: string; to: string; amount: number; currency: string; date: DayKey; notes?: string;
+}): { ok: true; value: ExpenseInput } | { ok: false; error: string } {
+  return buildExpense({
+    kind: 'payment', groupId: p.groupId, description: 'Pagamento', amount: p.amount, currency: p.currency, date: p.date,
+    payers: [{ id: p.from, amount: p.amount }],
+    split: { mode: 'exact', entries: [{ id: p.to, value: p.amount }] },
+    notes: (p.notes ?? '').trim(), deleted: false,
+  });
 }
 
 /** Campos que contam como alteração no histórico (nomes legíveis para a tela). */

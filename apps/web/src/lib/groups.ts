@@ -2,7 +2,7 @@
 import type { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { cleanGroupName, type GroupDoc, type GroupType } from '@gagsplit/domain';
+import { cleanGroupName, type GroupDoc, type GroupType, type PixKeyType } from '@gagsplit/domain';
 import { db, functions } from './firebase';
 import type { UserDoc } from './account';
 
@@ -40,6 +40,8 @@ export const createInvite = call<{ groupId: string }, { token: string }>('create
 export const getInvite = call<{ token: string }, { groupId: string; name: string; type: GroupType; members: number; invitedBy: string; already: boolean }>('getInvite');
 export const joinGroup = call<{ token: string }, { groupId: string }>('joinGroup');
 export const deleteGroup = call<{ groupId: string }, { ok: true }>('deleteGroup');
+/** Chave Pix de quem vai receber (o servidor só entrega a quem tem conta com a pessoa). */
+export const getPix = call<{ uid: string }, { name: string; pix: { type: PixKeyType; key: string } | null }>('getPix');
 
 export const groupInviteLink = (token: string) => `${location.origin}/convite/${token}`;
 
@@ -47,6 +49,7 @@ export const groupInviteLink = (token: string) => `${location.origin}/convite/${
 export function callError(e: unknown): string {
   const x = e as { code?: string; message?: string };
   if (x.code === 'functions/unavailable' || !navigator.onLine) return 'Sem conexão. Essa ação precisa de internet.';
-  if (x.code?.startsWith('functions/') && x.message && x.code !== 'functions/internal') return x.message;
+  // A mensagem é a do servidor (em português); o SDK às vezes acrescenta o status HTTP no fim, ex.: " [400]"
+  if (x.code?.startsWith('functions/') && x.message && x.code !== 'functions/internal') return x.message.replace(/\s*\[\d{3}\]\s*$/, '');
   return 'Não foi possível concluir. Tente de novo.';
 }

@@ -16,6 +16,7 @@ import { useLiveQuery } from '../state/live';
 import { Avatar, Button, EmptyState, Spinner, TextInput } from '../components/ui';
 import { BalanceRow, money } from '../components/finance';
 import { ExpenseList } from '../components/ExpenseList';
+import { FriendSettleSheet } from '../components/settle';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
 
@@ -112,6 +113,7 @@ export function FriendDetailPage() {
   const nav = useNavigate();
   const toast = useToast();
   const uid = user!.uid;
+  const [settling, setSettling] = useState(false);
   const q = useLiveQuery<ExpenseDoc>(query(collection(db, 'expenses'), where('involved', 'array-contains', uid), orderBy('date', 'desc'), orderBy('createdAt', 'desc')), 'mine:' + uid);
   const shared = useMemo(() => (q.data as Expense[]).filter(e => e.involved.includes(fid)), [q.data, fid]);
   if (!data.ready) return <Spinner />;
@@ -134,8 +136,10 @@ export function FriendDetailPage() {
             <p className={`amount ${v > 0 ? 'amount--owed' : 'amount--owe'}`}>{money(Math.abs(v), c)}</p>
           </div>
         )) : <p className="hero-balance__label">Tudo certo entre vocês. Amizade blindada. ✨</p>}
-        <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>Somando squads e contas sem squad. Acertos chegam na próxima atualização.</p>
+        <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>Somando squads e contas sem squad.</p>
       </section>
+      {Object.keys(bal).length ? <Button variant="gold" onClick={() => setSettling(true)}><Icon name="check" size={20} /> Acertar com {p.name.split(' ')[0]}</Button> : null}
+      {settling ? <FriendSettleSheet fid={fid} onClose={() => setSettling(false)} /> : null}
       {friend ? <Link to={`/lancar?amiga=${fid}`} className="btn btn--primary"><Icon name="plus" size={20} /> Lançar uma conta com {p.name.split(' ')[0]}</Link> : null}
       <h2 className="section-title">Despesas em comum</h2>
       {q.loading ? <Spinner /> : shared.length ? <ExpenseList items={shared} me={uid} nameOf={id => (id === uid ? 'Você' : data.person(id).name)} showGroup={groupName} />
