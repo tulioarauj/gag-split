@@ -39,6 +39,7 @@ export const removeMember = call<{ groupId: string; id: string }, { ok: true }>(
 export const createInvite = call<{ groupId: string }, { token: string }>('createInvite');
 export const getInvite = call<{ token: string }, { groupId: string; name: string; type: GroupType; members: number; invitedBy: string; already: boolean }>('getInvite');
 export const joinGroup = call<{ token: string }, { groupId: string }>('joinGroup');
+export const deleteGroup = call<{ groupId: string }, { ok: true }>('deleteGroup');
 
 export const groupInviteLink = (token: string) => `${location.origin}/convite/${token}`;
 

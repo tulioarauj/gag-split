@@ -1,9 +1,9 @@
 // Dados que várias telas usam, assinados uma vez por sessão: squads, amigas, pedidos e saldos entre pessoas.
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { collection, query, where } from 'firebase/firestore';
-import type { GroupDoc } from '@gagsplit/domain';
+import { DELETED_NAME, type GroupDoc } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
-import type { Friend, FriendRequest } from '../lib/social';
+import { getProfile, type Friend, type FriendRequest } from '../lib/social';
 import { useSession } from './session';
 import { useLiveQuery, type WithMeta } from './live';
 
@@ -38,6 +38,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const outQ = useLiveQuery<FriendRequest>(uid ? query(collection(db, 'friendRequests'), where('from', '==', uid)) : null, 'out:' + uid);
   const pairsQ = useLiveQuery<PairBalance>(uid ? query(collection(db, 'pairBalances'), where('ids', 'array-contains', uid)) : null, 'pairs:' + uid);
 
+  // Quem não está nas amizades nem nos squads (ex-amiga, conta excluída): busca o perfil público uma vez
+  const [extra, setExtra] = useState<Record<string, { name: string; photo: string; ghost: boolean }>>({});
+  const asked = useRef(new Set<string>());
+  const lookup = (id: string) => {
+    if (!id || asked.current.has(id)) return;
+    asked.current.add(id);
+    getProfile(id)
+      .then(p => setExtra(x => ({ ...x, [id]: { name: p?.name ?? DELETED_NAME, photo: p?.photo ?? '', ghost: false } })))
+      .catch(() => asked.current.delete(id)); // offline: tenta de novo na próxima vez
+  };
+
   const value = useMemo<Data>(() => {
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'pt-BR');
     const people = new Map<string, { name: string; photo: string; ghost: boolean }>();
@@ -63,9 +74,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       outgoing: outQ.data,
       pairs: pairsQ.data,
       balanceWith: id => pairMap.get(id) ?? {},
-      person: id => people.get(id) ?? { name: 'Alguém', photo: '', ghost: false },
+      person: id => people.get(id) ?? extra[id] ?? (lookup(id), { name: '…', photo: '', ghost: false }),
     };
-  }, [groupsQ, pastQ, friendsQ, inQ, outQ, pairsQ, me, uid]);
+  }, [groupsQ, pastQ, friendsQ, inQ, outQ, pairsQ, me, uid, extra]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

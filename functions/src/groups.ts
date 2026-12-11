@@ -3,13 +3,14 @@
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { randomBytes } from 'node:crypto';
+import { nextPairDocs, touchedPairDocs, type Applied, type PairDoc } from './balances.js';
 import {
-  balanceIsZero, cleanName, GROUP_MEMBERS_MAX, newGhostId, type Balances, type GroupDoc, type GroupMember,
+  balanceIsZero, cleanName, GROUP_MEMBERS_MAX, newGhostId, nextAdmin, type Balances, type GroupDoc, type GroupMember,
 } from '@gagsplit/domain';
 
 const INVITE_DAYS = 30;
 
-function uidOf(req: CallableRequest): string {
+export function uidOf(req: CallableRequest): string {
   const a = req.auth;
   if (!a) throw new HttpsError('unauthenticated', 'Entre na sua conta.');
   if (a.token.email_verified !== true) throw new HttpsError('permission-denied', 'Confirme seu e-mail antes.');
@@ -103,10 +104,8 @@ async function removeFrom(me: string, groupId: string, target: string) {
       upd.pastIds = FieldValue.arrayUnion(target);
     }
     // Se saiu o último admin, a pessoa com conta mais antiga na lista vira admin
-    const remainingUsers = Object.entries(g.members).filter(([id, x]) => x.active && x.kind === 'user' && id !== target);
-    if (m.role === 'admin' && !remainingUsers.some(([, x]) => x.role === 'admin') && remainingUsers.length) {
-      upd[`members.${remainingUsers[0][0]}.role`] = 'admin';
-    }
+    const heir = nextAdmin(g, target);
+    if (heir) upd[`members.${heir}.role`] = 'admin';
     tx.update(ref, upd);
   });
 }
@@ -171,4 +170,52 @@ export const joinGroup = onCall(async req => {
     tx.update(db().doc(`invitations/${token}`), { uses: FieldValue.increment(1) });
   });
   return { groupId: inv.groupId };
+});
+
+/**
+ * Apaga um squad encerrado para sempre: despesas (com histórico), convites, saldos e o próprio squad.
+ * Só admin, só squad encerrado e só com todos os saldos zerados: assim ninguém perde uma dívida em aberto.
+ * Antes de apagar, tira o efeito de cada despesa dos saldos entre pessoas (pairBalances), uma por transação.
+ * Se a função cair no meio, chamar de novo continua de onde parou (cada efeito retirado já sai do razão).
+ */
+export const deleteGroup = onCall({ timeoutSeconds: 540 }, async req => {
+  const me = uidOf(req);
+  const groupId = str(req.data?.groupId, 'groupId');
+  const gref = db().doc(`groups/${groupId}`);
+  const g = (await gref.get()).data() as GroupDoc | undefined;
+  if (!g) throw new HttpsError('not-found', 'Squad não encontrado.');
+  if (!g.members[me]?.active || g.members[me].role !== 'admin') throw new HttpsError('permission-denied', 'Só admins apagam o squad.');
+  if (g.status !== 'archived') throw new HttpsError('failed-precondition', 'Encerre o squad antes de apagar.');
+  const b = ((await db().doc(`groupBalances/${groupId}`).get()).data()?.byCurrency ?? {}) as Balances;
+  if (Object.keys(g.members).some(id => !balanceIsZero(b, id))) {
+    throw new HttpsError('failed-precondition', 'Ainda há saldo em aberto neste squad. Acertem (ou excluam as despesas) antes de apagar.');
+  }
+
+  // 1. Retira cada despesa dos saldos entre pessoas
+  const ledgers = await db().collection('ledgerCurrent').where('groupId', '==', groupId).get();
+  for (const l of ledgers.docs) {
+    await db().runTransaction(async tx => {
+      const s = await tx.get(l.ref);
+      if (!s.exists) return;
+      const old = s.data() as Applied;
+      const ids = touchedPairDocs(old, null);
+      const snaps = await Promise.all(ids.map(id => tx.get(db().doc(`pairBalances/${id}`))));
+      const cur: Record<string, PairDoc | undefined> = {};
+      snaps.forEach((x, i) => { cur[ids[i]] = x.exists ? (x.data() as PairDoc) : undefined; });
+      for (const [id, pd] of Object.entries(nextPairDocs(cur, old, null))) {
+        const ref = db().doc(`pairBalances/${id}`);
+        if (pd) tx.set(ref, { ...pd, updatedAt: FieldValue.serverTimestamp() }); else tx.delete(ref);
+      }
+      tx.delete(l.ref);
+    });
+  }
+
+  // 2. Despesas (com o histórico), convites, saldos do squad e, por último, o squad
+  const exps = await db().collection('expenses').where('groupId', '==', groupId).get();
+  for (const e of exps.docs) await db().recursiveDelete(e.ref);
+  const invites = await db().collection('invitations').where('groupId', '==', groupId).get();
+  await Promise.all(invites.docs.map(i => i.ref.delete()));
+  await db().doc(`groupBalances/${groupId}`).delete();
+  await gref.delete();
+  return { ok: true };
 });

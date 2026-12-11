@@ -63,3 +63,16 @@ export function balanceIsZero(b: Balances | undefined, id: string): boolean {
 }
 
 export const cleanGroupName = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, GROUP_NAME_MAX);
+
+/** Nome que fica no lugar de quem excluiu a conta (o histórico das outras pessoas continua de pé). */
+export const DELETED_NAME = 'Conta excluída';
+
+/**
+ * Quem herda o papel de admin quando `leaving` sai: ninguém, se ainda sobra outro admin ativo;
+ * senão, a primeira pessoa com conta ainda ativa na lista. null quando não há a quem passar.
+ */
+export function nextAdmin(g: Pick<GroupDoc, 'members'>, leaving: string): string | null {
+  const rest = Object.entries(g.members).filter(([id, m]) => m.active && m.kind === 'user' && id !== leaving);
+  if (g.members[leaving]?.role !== 'admin' || rest.some(([, m]) => m.role === 'admin')) return null;
+  return rest[0]?.[0] ?? null;
+}

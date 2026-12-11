@@ -6,7 +6,7 @@ import {
   CURRENCIES, GROUP_TYPES, balanceIsZero, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
-import { addGhost, addMember, callError, createGroup, createInvite, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
+import { addGhost, addMember, callError, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
 import { shareLink } from '../lib/social';
 import type { Expense } from '../lib/expenses';
 import { useSession } from '../state/session';
@@ -348,6 +348,8 @@ function InviteSheet({ group, onClose }: { group: Group; onClose: () => void }) 
 
 function SettingsSheet({ group, onClose }: { group: Group; onClose: () => void }) {
   const toast = useToast();
+  const nav = useNavigate();
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description);
   const [type, setType] = useState<GroupType>(group.type);
@@ -366,6 +368,18 @@ function SettingsSheet({ group, onClose }: { group: Group; onClose: () => void }
     updateGroup(group.id, { status: archiving ? 'archived' : 'active' }).catch(() => toast('Não foi possível salvar.', 'error'));
     toast(archiving ? 'Squad encerrado.' : 'Squad reaberto.', 'success');
     onClose();
+  }
+  async function destroy() {
+    if (!confirm(`Apagar "${group.name}" para sempre? Somem as despesas, o histórico e o squad, para todas as pessoas. Não dá para desfazer.`)) return;
+    setDeleting(true);
+    try {
+      await deleteGroup({ groupId: group.id });
+      toast('Squad apagado.', 'success');
+      nav('/squads', { replace: true });
+    } catch (e) {
+      toast(callError(e), 'error');
+      setDeleting(false);
+    }
   }
   return (
     <Sheet title="Configurações do squad" onClose={onClose}>
@@ -387,6 +401,12 @@ function SettingsSheet({ group, onClose }: { group: Group; onClose: () => void }
         <Button variant={group.status === 'active' ? 'danger' : 'brand'} onClick={toggleArchive}>
           {group.status === 'active' ? 'Encerrar squad' : 'Reabrir squad'}
         </Button>
+        {group.status === 'archived' ? (
+          <>
+            <Button variant="danger" busy={deleting} onClick={destroy}><Icon name="trash" size={20} /> Apagar squad para sempre</Button>
+            <p className="muted" style={{ fontSize: 13 }}>Só com todos os saldos zerados. Apaga despesas e histórico para todas as pessoas do squad.</p>
+          </>
+        ) : null}
       </form>
     </Sheet>
   );
