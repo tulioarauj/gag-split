@@ -1,5 +1,5 @@
 // Lançar uma conta (ou editar). As partes são calculadas ao vivo pelo domínio, o mesmo código que o servidor usa.
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { doc } from 'firebase/firestore';
 import {
@@ -124,7 +124,13 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
   const [baseRev, setBaseRev] = useState(e?.rev ?? 0);
   const changedMeanwhile = !!e && e.rev !== baseRev;
 
-  const toggle = (id: string) => setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id]));
+  // Conta nova num squad: até a pessoa mexer na divisão, ela acompanha os membros (quem entra com a tela aberta entra junto)
+  const [splitTouched, setSplitTouched] = useState(false);
+  const poolKey = pool.map(p => p.id).join(',');
+  useEffect(() => {
+    if (!e && group && !splitTouched) setSelected(poolKey ? poolKey.split(',') : []);
+  }, [e, group, splitTouched, poolKey]);
+  const toggle = (id: string) => { setSplitTouched(true); setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id])); };
   const ordered = pool.filter(p => selected.includes(p.id));
 
   // Total: na divisão por itens vem dos itens

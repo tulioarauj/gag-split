@@ -36,3 +36,14 @@ img { max-width: 100%; display: block; }
 .row { display: flex; align-items: center; gap: var(--s-3); }
 .grow { flex: 1; min-width: 0; }
 .center { text-align: center; }
+
+/* Movimento reduzido (do sistema ou do perfil): janelas, avisos e transições aparecem sem animação.
+   O spinner continua girando (é o sinal de que algo está carregando), mais devagar. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .spinner { animation-duration: 2.4s !important; animation-iteration-count: infinite !important; }
+}
+[data-motion='reduced'] *, [data-motion='reduced'] *::before, [data-motion='reduced'] *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+}
+[data-motion='reduced'] .spinner { animation-duration: 2.4s !important; animation-iteration-count: infinite !important; }

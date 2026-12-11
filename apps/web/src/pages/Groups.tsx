@@ -131,7 +131,7 @@ export function GroupDetailPage() {
   const name = (id: string) => (id === uid ? 'Você' : g.members[id]?.name ?? data.person(id).name);
   const list = exps.data as Expense[];
   const totalSpent: Record<string, number> = {};
-  for (const e of list) if (!e.deleted && e.status !== 'rejected') totalSpent[e.currency] = (totalSpent[e.currency] ?? 0) + e.amount;
+  for (const e of list) if (!e.deleted && e.status !== 'rejected' && e.kind !== 'payment') totalSpent[e.currency] = (totalSpent[e.currency] ?? 0) + e.amount;
 
   async function leave() {
     if (!personSettled(balances, uid, g!.simplify)) { toast('Acerte seu saldo no squad antes de sair. Sem migué! 💅', 'error'); return; }
@@ -178,7 +178,7 @@ export function GroupDetailPage() {
           <>
             <div className="kpis">
               <div className="kpi"><small>Gasto do squad</small><strong>{Object.entries(totalSpent).map(([c, v]) => money(v, c)).join(' · ') || money(0, g.currency)}</strong></div>
-              <div className="kpi"><small>Despesas</small><strong>{list.filter(e => !e.deleted).length}</strong></div>
+              <div className="kpi"><small>Despesas</small><strong>{list.filter(e => !e.deleted && e.kind !== 'payment').length}</strong></div>
               <div className="kpi"><small>Pessoas</small><strong>{Object.values(g.members).filter(m => m.active).length}</strong></div>
             </div>
             <ExpenseList items={list} me={uid} nameOf={name} />

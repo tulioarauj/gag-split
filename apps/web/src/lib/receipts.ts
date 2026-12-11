@@ -2,8 +2,12 @@
 // Baixa sempre com o login (getBlob), sem link público. Precisa de internet.
 import type { User } from 'firebase/auth';
 import { collection, deleteDoc, doc, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
-import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage';
-import { db, storage } from './firebase';
+import { connectStorageEmulator, deleteObject, getBlob, getStorage, ref, uploadBytes } from 'firebase/storage';
+import { app, db, usingEmulators } from './firebase';
+
+// O Storage só é carregado por quem abre uma despesa (este módulo vem junto com a tela da despesa)
+const storage = getStorage(app);
+if (usingEmulators) connectStorageEmulator(storage, '127.0.0.1', 9199);
 
 export interface Receipt { id: string; by: string; file: string; name: string; type: string; size: number }
 
