@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>GagSplit · Dívida paga. Diva plena.</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Divida as contas, não a amizade. Grupos, despesas, Pix e acertos sem migué e sem climão.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="GagSplit">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GagSplit">
+<meta property="og:title" content="GagSplit · Dívida paga. Diva plena.">
+<meta property="og:description" content="Amiga, eu te amo, mas me paga. Divida as contas, não a amizade.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+<div id="root">
+  <!-- Tela de carregamento: aparece antes do JavaScript e some quando o app monta -->
+  <div class="boot" aria-label="Carregando o GagSplit">
+    <img src="/favicon.svg" width="72" height="72" alt="">
+  </div>
+</div>
+<noscript>O GagSplit precisa de JavaScript ligado.</noscript>
+<style>
+  html,body{margin:0;background:#000}
+  .boot{min-height:100vh;min-height:100dvh;display:grid;place-items:center}
+  .boot img{animation:boot 1.2s ease-in-out infinite alternate;border-radius:18px}
+  @keyframes boot{from{opacity:.55;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+  @media (prefers-reduced-motion:reduce){.boot img{animation:none}}
+</style>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

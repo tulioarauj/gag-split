@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- GagSplit: um G de neon cortado na diagonal (o "split") e um brilho dourado (dívida paga) -->
+  <defs>
+    <radialGradient id="glow" cx="30%" cy="22%" r="95%">
+      <stop offset="0" stop-color="#3a0a63"/>
+      <stop offset=".55" stop-color="#14041f"/>
+      <stop offset="1" stop-color="#000"/>
+    </radialGradient>
+    <linearGradient id="neon" x1="120" y1="400" x2="400" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9b3cf0"/>
+      <stop offset=".55" stop-color="#d21a9e"/>
+      <stop offset="1" stop-color="#ff007f"/>
+    </linearGradient>
+    <!-- O corte só existe dentro da letra -->
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <path d="M106 438 L406 78" stroke="#000" stroke-width="22"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <path mask="url(#cut)" d="M352.6 172.1 A136 136 0 1 0 392 268 L296 268" fill="none" stroke="url(#neon)" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Brilho dourado de 4 pontas -->
+  <path d="M398 64 C402 98 410 106 444 110 C410 114 402 122 398 156 C394 122 386 114 352 110 C386 106 394 98 398 64 Z" fill="#ffd700"/>
+</svg>

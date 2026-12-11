@@ -1,0 +1,65 @@
+rules_version = '2';
+// Regras do GagSplit. Tudo que não está liberado aqui é negado.
+// Os limites de tamanho são os mesmos de packages/domain/src/profile.ts (tests/rules confere).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Logado e com e-mail confirmado (Google já vem confirmado; e-mail e senha confirmam pelo link)
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function me() { return request.auth.uid; }
+    function isOwner(uid) { return signedIn() && me() == uid; }
+
+    function photoOk(d) {
+      return !('photo' in d) || (d.photo is string && d.photo.size() <= 2000
+        && (d.photo == '' || d.photo.matches('^https://[^"\'<> ]*$')));
+    }
+
+    function prefsOk(p) {
+      return p is map
+        && p.keys().hasOnly(['currency', 'locale', 'reducedMotion', 'sharedDevice'])
+        && p.currency is string && p.currency.matches('^[A-Z]{3}$')
+        && p.locale in ['pt-BR']
+        && p.reducedMotion is bool && p.sharedDevice is bool;
+    }
+    function pixOk(d) {
+      return !('pix' in d) || d.pix == null || (d.pix is map
+        && d.pix.keys().hasOnly(['type', 'key'])
+        && d.pix.type in ['cpf', 'cnpj', 'email', 'phone', 'random']
+        && d.pix.key is string && d.pix.key.size() > 0 && d.pix.key.size() <= 140);
+    }
+
+    // Documento privado da pessoa: preferências, chave Pix, aceite dos termos.
+    // Só a própria pessoa lê e grava. A chave Pix será mostrada a amigas e squads pela Fase 3,
+    // em um documento separado, para não abrir este.
+    function userOk(d) {
+      return d.keys().hasOnly(['name', 'email', 'photo', 'prefs', 'pix', 'termsAt', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+        && d.email is string && d.email == request.auth.token.email
+        && photoOk(d) && prefsOk(d.prefs) && pixOk(d)
+        && d.termsAt is timestamp
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time;
+    }
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && userOk(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if isOwner(uid) && userOk(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(uid);
+    }
+
+    // Perfil público (para quem está logado): nome, foto e o hash do e-mail
+    // (busca exata por e-mail na Fase 2, sem expor o endereço). Mesmo padrão do Xilo Lib.
+    function profileOk(d) {
+      return d.keys().hasOnly(['name', 'photo', 'emailHash', 'updatedAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+        && photoOk(d)
+        && d.emailHash is string && d.emailHash.matches('^[0-9a-f]{64}$')
+        && d.updatedAt == request.time;
+    }
+    match /profiles/{uid} {
+      allow get: if signedIn();
+      allow create, update: if isOwner(uid) && profileOk(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+  }
+}
