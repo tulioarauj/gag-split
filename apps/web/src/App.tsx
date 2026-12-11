@@ -10,6 +10,12 @@ import { AuthPage } from './pages/Auth';
 import { VerifyEmailPage } from './pages/VerifyEmail';
 import { HomePage } from './pages/Home';
 import { ProfilePage } from './pages/Profile';
+import { GroupDetailPage, GroupsPage } from './pages/Groups';
+import { FriendDetailPage, FriendInvitePage, FriendsPage, GroupInvitePage } from './pages/Friends';
+import { ExpenseFormPage } from './pages/ExpenseForm';
+import { ExpenseDetailPage } from './pages/ExpenseDetail';
+import { DataProvider } from './state/data';
+import { onWriteError } from './lib/expenses';
 
 function NotFound() {
   return (
@@ -29,17 +35,29 @@ function Gate() {
       toast('Sua conta foi excluída. Foi lindo enquanto durou. 💜', 'success');
     }
   }, [toast]);
+  useEffect(() => onWriteError(m => toast(m, 'error')), [toast]);
   if (status === 'loading') return <Spinner label="Abrindo o GagSplit" />;
   if (status === 'signedOut') return <AuthPage />;
   if (status === 'unverified') return <VerifyEmailPage />;
   return (
+    <DataProvider>
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         <Route path="perfil" element={<ProfilePage />} />
+        <Route path="squads" element={<GroupsPage />} />
+        <Route path="squads/:gid" element={<GroupDetailPage />} />
+        <Route path="amigas" element={<FriendsPage />} />
+        <Route path="amigas/:uid" element={<FriendDetailPage />} />
+        <Route path="amiga/:uid" element={<FriendInvitePage />} />
+        <Route path="convite/:token" element={<GroupInvitePage />} />
+        <Route path="lancar" element={<ExpenseFormPage />} />
+        <Route path="despesa/:id" element={<ExpenseDetailPage />} />
+        <Route path="despesa/:id/editar" element={<ExpenseFormPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </DataProvider>
   );
 }
 

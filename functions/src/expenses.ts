@@ -1,0 +1,86 @@
+// Gatilho das despesas: revalida no servidor e atualiza os saldos numa transação.
+// O app grava a despesa com status "pending" (funciona offline); aqui ela vira "posted" ou "rejected".
+// Idempotente: só processa se a despesa ainda está pendente na mesma revisão do evento.
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { logger } from 'firebase-functions';
+import { FieldValue, getFirestore, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
+import {
+  activeMemberIds, changedFields, validateExpense, type Balances, type ExpenseDoc, type GroupDoc,
+} from '@gagsplit/domain';
+import { nextGroupBalances, nextPairDocs, touchedPairDocs, type Applied, type PairDoc } from './balances.js';
+
+const INPUT_KEYS = ['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares', 'involved', 'notes', 'deleted'] as const;
+const snapshotOf = (d: ExpenseDoc) => Object.fromEntries(INPUT_KEYS.map(k => [k, d[k]]));
+
+export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event => {
+  const after = event.data?.after.data() as ExpenseDoc | undefined;
+  if (!after || after.status !== 'pending') return;
+  const before = event.data?.before.data() as ExpenseDoc | undefined;
+  const eid = event.params.eid;
+  const db = getFirestore();
+  const ref = db.doc(`expenses/${eid}`);
+
+  // Histórico: uma entrada por revisão, gravada uma vez só (create falha se já existe)
+  const action = after.rev === 1 ? 'create' : after.deleted && !before?.deleted ? 'delete' : !after.deleted && before?.deleted ? 'restore' : 'edit';
+  await db.doc(`expenses/${eid}/history/r${after.rev}`).create({
+    rev: after.rev, by: after.updatedBy, at: FieldValue.serverTimestamp(), action,
+    changes: changedFields(before, after), snapshot: snapshotOf(after),
+  }).catch(e => { if (e?.code !== 6) throw e; }); // 6 = ALREADY_EXISTS
+
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const d = snap.data() as ExpenseDoc | undefined;
+    if (!d || d.status !== 'pending' || d.rev !== after.rev) return; // já processada ou superada por outra revisão
+
+    const lref = db.doc(`ledgerCurrent/exp_${eid}`);
+    const lsnap = await tx.get(lref);
+    const old = lsnap.exists ? (lsnap.data() as Applied) : null;
+
+    // Quem pode participar: membros ativos do squad (+ quem estava na versão aceita, mesmo se saiu),
+    // ou, fora de squad, quem criou e as amigas dela.
+    const allowed = new Set<string>();
+    let groupRef: DocumentReference | null = null;
+    if (d.groupId) {
+      groupRef = db.doc(`groups/${d.groupId}`);
+      const g = (await tx.get(groupRef)).data() as GroupDoc | undefined;
+      if (!g) return reject(tx, ref, 'Squad não encontrado.');
+      activeMemberIds(g).forEach(id => allowed.add(id));
+      (old?.involved ?? []).forEach(id => { if (g.members[id]) allowed.add(id); });
+    } else {
+      allowed.add(d.createdBy);
+      const others = d.involved.filter(id => id !== d.createdBy);
+      const fs = await Promise.all(others.map(id => tx.get(db.doc(`users/${d.createdBy}/friends/${id}`))));
+      fs.forEach((f, i) => { if (f.exists) allowed.add(others[i]); });
+    }
+
+    let next: Applied | null = null;
+    if (!d.deleted) {
+      const v = validateExpense(d, allowed);
+      if (!v.ok) return reject(tx, ref, v.error);
+      next = { groupId: d.groupId, currency: d.currency, effect: v.effect, rev: d.rev, involved: d.involved };
+    }
+
+    // Leituras dos saldos tocados (todas antes das gravações)
+    const gbRef = d.groupId ? db.doc(`groupBalances/${d.groupId}`) : null;
+    const gb = gbRef ? (((await tx.get(gbRef)).data()?.byCurrency ?? {}) as Balances) : {};
+    const pairIds = touchedPairDocs(old, next);
+    const pairSnaps = await Promise.all(pairIds.map(id => tx.get(db.doc(`pairBalances/${id}`))));
+    const pairCur: Record<string, PairDoc | undefined> = {};
+    pairSnaps.forEach((s, i) => { pairCur[pairIds[i]] = s.exists ? (s.data() as PairDoc) : undefined; });
+
+    // Gravações
+    if (gbRef) tx.set(gbRef, { byCurrency: nextGroupBalances(gb, old, next), updatedAt: FieldValue.serverTimestamp() });
+    for (const [id, pd] of Object.entries(nextPairDocs(pairCur, old, next))) {
+      const pref = db.doc(`pairBalances/${id}`);
+      if (pd) tx.set(pref, { ...pd, updatedAt: FieldValue.serverTimestamp() }); else tx.delete(pref);
+    }
+    if (next) tx.set(lref, next); else tx.delete(lref);
+    tx.update(ref, { status: 'posted', postedRev: d.rev, rejectReason: FieldValue.delete(), processedAt: FieldValue.serverTimestamp() });
+  });
+  logger.info('despesa processada', { eid, rev: after.rev });
+});
+
+function reject(tx: Transaction, ref: DocumentReference, reason: string) {
+  logger.warn('despesa recusada', { path: ref.path, reason });
+  tx.update(ref, { status: 'rejected', rejectReason: reason, processedAt: FieldValue.serverTimestamp() });
+}

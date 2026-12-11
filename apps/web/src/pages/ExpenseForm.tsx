@@ -1,0 +1,339 @@
+// Lançar uma conta (ou editar). As partes são calculadas ao vivo pelo domínio, o mesmo código que o servidor usa.
+import { useMemo, useState, type FormEvent } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { doc } from 'firebase/firestore';
+import {
+  computeShares, CURRENCIES, dayKeyOf, isDayKey, itemsTotal, parseAmount, PERCENT_TOTAL, SPLIT_MODES, toInputValue,
+  activeMemberIds, type ExpenseDoc, type SplitItem, type SplitMode, type SplitSpec,
+} from '@gagsplit/domain';
+import { db } from '../lib/firebase';
+import { saveExpense, type Expense, type ExpenseDraft } from '../lib/expenses';
+import { useSession } from '../state/session';
+import { useData, type Group } from '../state/data';
+import { useLiveDoc } from '../state/live';
+import { Button, Field, Spinner, TextInput, EmptyState } from '../components/ui';
+import { MoneyInput, PeoplePicker, money, type PersonOpt } from '../components/finance';
+import { Icon } from '../components/Icon';
+import { useToast } from '../components/Toasts';
+
+let itemSeq = 0;
+const newItem = (): SplitItem => ({ id: 'i' + ++itemSeq + Date.now().toString(36), name: '', amount: 0, ids: [] });
+
+export function ExpenseFormPage() {
+  const { id } = useParams();
+  const ex = useLiveDoc<ExpenseDoc>(id ? doc(db, 'expenses', id) : null, 'exp:' + id);
+  const [params] = useSearchParams();
+  const data = useData();
+  if (id) {
+    if (ex.loading || !data.ready) return <Spinner />;
+    if (!ex.data) return <EmptyState art={<Icon name="receipt" size={44} />} title="Despesa não encontrada." />;
+    const g = ex.data.groupId ? data.groups.find(x => x.id === ex.data!.groupId) ?? data.pastGroups.find(x => x.id === ex.data!.groupId) : undefined;
+    return <ExpenseForm key={id} existing={ex.data as Expense} group={g ?? null} />;
+  }
+  const squad = params.get('squad'), friend = params.get('amiga');
+  if (!data.ready) return <Spinner />;
+  if (squad) {
+    const g = data.groups.find(x => x.id === squad);
+    if (!g) return <EmptyState art={<Icon name="squad" size={44} />} title="Squad não encontrado." />;
+    return <ExpenseForm key={'g' + squad} group={g} />;
+  }
+  if (params.has('amiga') || params.get('sem') === 'squad') return <ExpenseForm key={'f' + friend} group={null} friend={friend ?? undefined} />;
+  return <PickContext />;
+}
+
+/** Sem contexto: escolher o squad ou "sem squad". */
+function PickContext() {
+  const { groups, friends } = useData();
+  const nav = useNavigate();
+  const active = groups.filter(g => g.status === 'active');
+  return (
+    <div className="stack">
+      <h1>Lançar uma conta</h1>
+      <p className="ink-2">Onde vamos dividir esse babado?</p>
+      <div className="card card--flush">
+        {active.map(g => (
+          <button key={g.id} className="list-item" onClick={() => nav(`/lancar?squad=${g.id}`)}>
+            <Icon name="squad" /><span className="list-item__label">{g.name}<small>{Object.values(g.members).filter(m => m.active).length} pessoas</small></span>
+            <Icon name="chevron" className="list-item__chev" />
+          </button>
+        ))}
+        <button className="list-item" onClick={() => nav('/lancar?sem=squad')} disabled={!friends.length}>
+          <Icon name="users" /><span className="list-item__label">Sem squad<small>{friends.length ? 'Só entre você e amigas' : 'Adicione amigas para usar'}</small></span>
+          <Icon name="chevron" className="list-item__chev" />
+        </button>
+      </div>
+      {!active.length && !friends.length ? (
+        <p className="muted center">Crie um squad ou adicione uma amiga para começar.</p>
+      ) : null}
+    </div>
+  );
+}
+
+type ValueMap = Record<string, string>;
+
+function ExpenseForm({ group, existing, friend }: { group: Group | null; existing?: Expense; friend?: string }) {
+  const { user, data: me, prefs } = useSession();
+  const data = useData();
+  const nav = useNavigate();
+  const toast = useToast();
+  const uid = user!.uid;
+
+  // Quem pode participar
+  const pool: PersonOpt[] = useMemo(() => {
+    const ids = group
+      ? [...new Set([...activeMemberIds(group), ...(existing?.involved ?? [])])].filter(x => group.members[x])
+      : [...new Set([uid, ...data.friends.map(f => f.id), ...(existing?.involved ?? [])])];
+    const opts = ids.map(id => {
+      const p = data.person(id);
+      return { id, name: id === uid ? 'Você' : p.name, photo: p.photo, ghost: p.ghost };
+    });
+    return opts.sort((a, b) => (a.id === uid ? -1 : b.id === uid ? 1 : a.name.localeCompare(b.name, 'pt-BR')));
+  }, [group, existing, data, uid]);
+
+  const e = existing;
+  const [description, setDescription] = useState(e?.description ?? '');
+  const [amount, setAmount] = useState<number | null>(e?.amount ?? null);
+  const [currency, setCurrency] = useState(e?.currency ?? group?.currency ?? prefs.currency);
+  const [date, setDate] = useState(e?.date ?? dayKeyOf());
+  const [notes, setNotes] = useState(e?.notes ?? '');
+  const [multiPay, setMultiPay] = useState((e?.payers.length ?? 1) > 1);
+  const [payer, setPayer] = useState(e?.payers[0]?.id ?? uid);
+  const [payVals, setPayVals] = useState<ValueMap>(() => Object.fromEntries((e?.payers ?? []).map(p => [p.id, toInputValue(p.amount, e!.currency)])));
+  const [mode, setMode] = useState<SplitMode>(e?.split.mode ?? 'equal');
+  const [selected, setSelected] = useState<string[]>(() =>
+    e ? e.split.entries.map(x => x.id) : group ? pool.map(p => p.id) : [uid, ...(friend ? [friend] : [])]);
+  const [vals, setVals] = useState<ValueMap>(() => initialVals(e));
+  const [items, setItems] = useState<SplitItem[]>(() => e?.split.items ?? [newItem()]);
+  const [extras, setExtras] = useState(() => e?.split.extras ?? { tax: 0, tip: 0, discount: 0 });
+  const [err, setErr] = useState('');
+
+  const toggle = (id: string) => setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id]));
+  const ordered = pool.filter(p => selected.includes(p.id));
+
+  // Total: na divisão por itens vem dos itens
+  const total = mode === 'items' ? itemsTotal(items, extras) : amount ?? 0;
+
+  const spec: SplitSpec = useMemo(() => {
+    if (mode === 'items') return { mode, entries: [], items, extras };
+    return {
+      mode,
+      entries: ordered.map(p => ({ id: p.id, value: entryValue(mode, vals[p.id], currency) })),
+    };
+  }, [mode, ordered, vals, items, extras, currency]);
+  const preview = total > 0 ? computeShares(total, spec) : null;
+
+  const payers = multiPay
+    ? pool.filter(p => (parseAmount(payVals[p.id] ?? '', currency) ?? 0) > 0).map(p => ({ id: p.id, amount: parseAmount(payVals[p.id], currency)! }))
+    : total > 0 ? [{ id: payer, amount: total }] : [];
+  const paidSum = payers.reduce((a, p) => a + p.amount, 0);
+
+  function submit(ev: FormEvent) {
+    ev.preventDefault();
+    setErr('');
+    if (!isDayKey(date)) { setErr('Data inválida.'); return; }
+    const draft: ExpenseDraft = {
+      groupId: group?.id ?? null, description: description.trim(), amount: total, currency, date,
+      payers, split: spec, notes: notes.trim(), deleted: e?.deleted ?? false,
+    };
+    const r = saveExpense(user!, draft, e);
+    if (!r.ok) { setErr(r.error); return; }
+    toast(e ? 'Despesa atualizada.' : 'Conta lançada! Serviu. 💅', 'success');
+    nav(group ? `/squads/${group.id}` : `/despesa/${r.id}`, { replace: true });
+  }
+
+  if (!me) return <Spinner />;
+  return (
+    <form className="stack" onSubmit={submit} noValidate>
+      <header>
+        <p className="topbar__eyebrow">{group ? group.name : 'Sem squad'}</p>
+        <h1>{e ? 'Editar despesa' : 'Lançar uma conta'}</h1>
+      </header>
+
+      <div className="card stack">
+        <TextInput label="Descrição" value={description} onChange={x => setDescription(x.target.value)} maxLength={120}
+          placeholder="Mercado, Uber, jantar…" autoFocus={!e} />
+        {mode === 'items' ? (
+          <div className="split-sum"><span>Total (soma dos itens)</span><b className="money">{money(total, currency)}</b></div>
+        ) : (
+          <MoneyInput label="Valor" value={amount} currency={currency} onChange={setAmount} big />
+        )}
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          <div className="grow">
+            <Field label="Data">{fid => <input id={fid} className="input" type="date" value={date} onChange={x => setDate(x.target.value)} />}</Field>
+          </div>
+          <div style={{ width: 120 }}>
+            <Field label="Moeda">{fid => (
+              <select id={fid} className="select" value={currency} onChange={x => setCurrency(x.target.value)}>
+                {CURRENCIES.map(c => <option key={c}>{c}</option>)}
+              </select>
+            )}</Field>
+          </div>
+        </div>
+      </div>
+
+      <section className="card stack" aria-labelledby="h-pay">
+        <div className="row"><h2 id="h-pay" className="grow" style={{ fontSize: 17 }}>Quem pagou</h2>
+          <button type="button" className="link-btn" onClick={() => setMultiPay(m => !m)}>{multiPay ? 'Uma pessoa só' : 'Mais de uma pessoa'}</button>
+        </div>
+        {!multiPay ? (
+          <Field label="Pagou">{fid => (
+            <select id={fid} className="select" value={payer} onChange={x => setPayer(x.target.value)}>
+              {pool.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          )}</Field>
+        ) : (
+          <div>
+            {pool.map(p => (
+              <div className="split-row" key={p.id}>
+                <span className="split-row__name">{p.name}</span>
+                <input className="input" inputMode="decimal" placeholder="0,00" aria-label={`Quanto ${p.name} pagou`}
+                  value={payVals[p.id] ?? ''} onChange={x => setPayVals(v => ({ ...v, [p.id]: x.target.value }))} />
+              </div>
+            ))}
+            <SumLine label="Pago" have={paidSum} want={total} currency={currency} />
+          </div>
+        )}
+      </section>
+
+      <section className="card stack" aria-labelledby="h-split">
+        <h2 id="h-split" style={{ fontSize: 17 }}>Dividir esse babado</h2>
+        <div className="seg" role="group" aria-label="Forma de divisão" style={{ gridAutoColumns: 'minmax(0,1fr)' }}>
+          {SPLIT_MODES.map(m => <button type="button" key={m.id} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>{m.label}</button>)}
+        </div>
+        {mode !== 'items' ? (
+          <>
+            <PeoplePicker label="Quem divide" people={pool} selected={selected} onToggle={toggle} />
+            {mode !== 'equal' && ordered.length ? (
+              <div>
+                {ordered.map(p => (
+                  <div className="split-row" key={p.id}>
+                    <span className="split-row__name">{p.name}</span>
+                    <input className="input" inputMode={mode === 'shares' ? 'numeric' : 'decimal'}
+                      placeholder={mode === 'shares' ? '1' : mode === 'percent' ? '0' : '0,00'}
+                      aria-label={`${modeHint(mode)} de ${p.name}`}
+                      value={vals[p.id] ?? ''} onChange={x => setVals(v => ({ ...v, [p.id]: x.target.value }))} />
+                  </div>
+                ))}
+                {mode === 'exact' ? <SumLine label="Soma das partes" have={ordered.reduce((a, p) => a + (parseAmount(vals[p.id] ?? '', currency) ?? 0), 0)} want={total} currency={currency} /> : null}
+                {mode === 'percent' ? <PercentLine have={ordered.reduce((a, p) => a + (parseAmount(vals[p.id] ?? '', 'BRL') ?? 0), 0)} /> : null}
+                <p className="field__hint">{modeHelp(mode)}</p>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <ItemsEditor items={items} setItems={setItems} extras={extras} setExtras={setExtras} pool={pool} currency={currency} />
+        )}
+
+        {preview ? (
+          preview.ok ? (
+            <div className="card card--flush" style={{ background: 'var(--surface-2)' }} aria-live="polite">
+              {preview.shares.map(s => (
+                <div className="debt-line" key={s.id}>
+                  <span className="grow">{pool.find(p => p.id === s.id)?.name ?? data.person(s.id).name}</span>
+                  <b className="money">{money(s.amount, currency)}</b>
+                </div>
+              ))}
+            </div>
+          ) : <p className="field__error" role="alert">{preview.error}</p>
+        ) : null}
+      </section>
+
+      <div className="card">
+        <Field label="Observações (opcional)">{fid => (
+          <textarea id={fid} className="input" style={{ minHeight: 80, paddingTop: 12 }} maxLength={1000} value={notes} onChange={x => setNotes(x.target.value)} />
+        )}</Field>
+      </div>
+
+      {err ? <p className="field__error" role="alert">{err}</p> : null}
+      <Button type="submit" variant="primary">{e ? 'Salvar alterações' : 'Lançar uma conta'}</Button>
+      <Button variant="ghost" onClick={() => nav(-1)}>Cancelar</Button>
+    </form>
+  );
+}
+
+function initialVals(e?: Expense): ValueMap {
+  if (!e) return {};
+  const m = e.split.mode;
+  return Object.fromEntries(e.split.entries.map(x => [x.id,
+    m === 'exact' || m === 'adjust' ? toInputValue(x.value, e.currency)
+      : m === 'percent' ? toInputValue(x.value, 'BRL').replace(/,00$/, '')
+        : String(x.value)]));
+}
+
+/** Texto digitado -> valor inteiro da entrada conforme o modo. */
+function entryValue(mode: SplitMode, raw: string | undefined, currency: string): number {
+  const s = (raw ?? '').trim();
+  switch (mode) {
+    case 'equal': return 1;
+    case 'exact': return parseAmount(s || '0', currency) ?? NaN;
+    case 'adjust': return parseAmount(s || '0', currency) ?? NaN;
+    case 'percent': return parseAmount(s || '0', 'BRL') ?? NaN; // "33,33" -> 3333 pontos-base
+    case 'shares': return s ? (/^\d+$/.test(s) ? Number(s) : NaN) : 1;
+    default: return 0;
+  }
+}
+
+const modeHint = (m: SplitMode) => ({ exact: 'Valor', percent: 'Porcentagem', shares: 'Cotas', adjust: 'Ajuste', equal: '', items: '' }[m]);
+const modeHelp = (m: SplitMode) => ({
+  exact: 'Quanto cada pessoa paga. A soma precisa dar o total.',
+  percent: 'Porcentagem de cada pessoa. Precisa somar 100%.',
+  shares: 'Cotas: quem tem 2 paga o dobro de quem tem 1.',
+  adjust: 'Valor a mais (ou a menos, com "-") além da parte igual.',
+  equal: '', items: '',
+}[m]);
+
+function SumLine({ label, have, want, currency }: { label: string; have: number; want: number; currency: string }) {
+  const diff = want - have;
+  return (
+    <div className={`split-sum ${diff === 0 ? 'split-sum--ok' : 'split-sum--bad'}`} aria-live="polite">
+      <span>{label}: {money(have, currency)} de {money(want, currency)}</span>
+      <b>{diff === 0 ? 'Fechou ✓' : diff > 0 ? `Falta ${money(diff, currency)}` : `Passou ${money(-diff, currency)}`}</b>
+    </div>
+  );
+}
+
+function PercentLine({ have }: { have: number }) {
+  const diff = PERCENT_TOTAL - have;
+  const pct = (n: number) => (n / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+  return (
+    <div className={`split-sum ${diff === 0 ? 'split-sum--ok' : 'split-sum--bad'}`} aria-live="polite">
+      <span>Soma: {pct(have)}</span>
+      <b>{diff === 0 ? 'Fechou ✓' : diff > 0 ? `Falta ${pct(diff)}` : `Passou ${pct(-diff)}`}</b>
+    </div>
+  );
+}
+
+function ItemsEditor({ items, setItems, extras, setExtras, pool, currency }: {
+  items: SplitItem[]; setItems: (f: (x: SplitItem[]) => SplitItem[]) => void;
+  extras: { tax: number; tip: number; discount: number }; setExtras: (f: (x: { tax: number; tip: number; discount: number }) => { tax: number; tip: number; discount: number }) => void;
+  pool: PersonOpt[]; currency: string;
+}) {
+  const upd = (id: string, patch: Partial<SplitItem>) => setItems(xs => xs.map(i => (i.id === id ? { ...i, ...patch } : i)));
+  return (
+    <div className="stack-sm">
+      {items.map((it, n) => (
+        <div className="item-card" key={it.id}>
+          <div className="row">
+            <input className="input grow" placeholder={`Item ${n + 1}`} aria-label={`Nome do item ${n + 1}`} maxLength={60}
+              value={it.name} onChange={x => upd(it.id, { name: x.target.value })} />
+            <input className="input" style={{ width: 120, textAlign: 'right' }} inputMode="decimal" placeholder="0,00" aria-label={`Valor do item ${n + 1}`}
+              defaultValue={it.amount ? toInputValue(it.amount, currency) : ''}
+              onChange={x => upd(it.id, { amount: parseAmount(x.target.value, currency) ?? 0 })} />
+            {items.length > 1 ? (
+              <button type="button" className="icon-btn" aria-label={`Remover item ${n + 1}`} onClick={() => setItems(xs => xs.filter(i => i.id !== it.id))}><Icon name="close" size={18} /></button>
+            ) : null}
+          </div>
+          <PeoplePicker label="Quem consumiu" people={pool} selected={it.ids}
+            onToggle={id => upd(it.id, { ids: it.ids.includes(id) ? it.ids.filter(x => x !== id) : [...it.ids, id] })} />
+        </div>
+      ))}
+      <Button size="sm" inline onClick={() => setItems(xs => [...xs, newItem()])}><Icon name="plus" size={18} /> Adicionar item</Button>
+      <div className="row" style={{ alignItems: 'flex-start' }}>
+        <div className="grow"><MoneyInput label="Taxa" value={extras.tax || null} currency={currency} onChange={v => setExtras(x => ({ ...x, tax: v ?? 0 }))} /></div>
+        <div className="grow"><MoneyInput label="Gorjeta" value={extras.tip || null} currency={currency} onChange={v => setExtras(x => ({ ...x, tip: v ?? 0 }))} /></div>
+        <div className="grow"><MoneyInput label="Desconto" value={extras.discount || null} currency={currency} onChange={v => setExtras(x => ({ ...x, discount: v ?? 0 }))} /></div>
+      </div>
+      <p className="field__hint">Taxa, gorjeta e desconto são divididos na proporção do que cada pessoa consumiu.</p>
+    </div>
+  );
+}

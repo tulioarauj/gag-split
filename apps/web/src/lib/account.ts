@@ -6,9 +6,12 @@ import {
   signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut, updatePassword, updateProfile,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, writeBatch, type Timestamp } from 'firebase/firestore';
+import {
+  collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch, type Timestamp,
+} from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { cleanName, cleanPrefs, normalizePixKey, type PixKeyType, type Preferences } from '@gagsplit/domain';
-import { auth, db, setSharedDevice, wipeLocalData } from './firebase';
+import { auth, db, functions, setSharedDevice, wipeLocalData } from './firebase';
 import { isCancel } from './authCopy';
 
 export interface UserDoc {
@@ -162,18 +165,45 @@ export async function changePassword(u: User, current: string, next: string) {
   await updatePassword(u, next);
 }
 
-/** "Baixar meus dados" (LGPD art. 18): tudo o que o app guarda da pessoa, em JSON legível. */
-export function exportData(u: User, data: UserDoc | null, now = new Date()) {
-  const ts = (t?: Timestamp | null) => (t && typeof t.toDate === 'function' ? t.toDate().toISOString() : null);
+/** Converte Timestamps do Firestore em texto ISO, em qualquer profundidade (para o JSON ficar legível). */
+function plain(v: unknown): unknown {
+  if (v && typeof (v as Timestamp).toDate === 'function') return (v as Timestamp).toDate().toISOString();
+  if (Array.isArray(v)) return v.map(plain);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]));
+  return v;
+}
+
+/**
+ * "Baixar meus dados" (LGPD art. 18): tudo o que o app guarda da pessoa, em JSON legível.
+ * Lê do servidor (ou do cache, offline) só o que as regras já deixam a pessoa ver.
+ */
+export async function exportData(u: User, data: UserDoc | null, now = new Date()) {
+  const all = async (q: Parameters<typeof getDocs>[0]) => (await getDocs(q)).docs.map(d => ({ id: d.id, ...(plain(d.data()) as object) }));
+  const [friends, sent, received, groups, pastGroups, balances, expenses] = await Promise.all([
+    all(collection(db, 'users', u.uid, 'friends')),
+    all(query(collection(db, 'friendRequests'), where('from', '==', u.uid))),
+    all(query(collection(db, 'friendRequests'), where('to', '==', u.uid))),
+    all(query(collection(db, 'groups'), where('memberIds', 'array-contains', u.uid))),
+    all(query(collection(db, 'groups'), where('pastIds', 'array-contains', u.uid))),
+    all(query(collection(db, 'pairBalances'), where('ids', 'array-contains', u.uid))),
+    all(query(collection(db, 'expenses'), where('involved', 'array-contains', u.uid))),
+  ]);
   return {
     app: 'GagSplit',
     exportedAt: now.toISOString(),
+    note: 'Valores em centavos (menor unidade da moeda). Saldos entre pessoas: valor > 0 significa que a segunda pessoa de "ids" deve à primeira.',
     account: { uid: u.uid, email: u.email ?? '', providers: u.providerData.map(p => p.providerId) },
     profile: data ? {
       name: data.name, photo: data.photo, preferences: data.prefs, pix: data.pix,
-      termsAcceptedAt: ts(data.termsAt), createdAt: ts(data.createdAt), updatedAt: ts(data.updatedAt),
+      termsAcceptedAt: plain(data.termsAt), createdAt: plain(data.createdAt), updatedAt: plain(data.updatedAt),
     } : null,
-    // Fases seguintes acrescentam: amizades, squads, despesas, pagamentos, comentários, notificações
+    friends,
+    friendRequests: { sent, received },
+    squads: groups,
+    pastSquads: pastGroups.filter(g => !groups.some(x => x.id === g.id)),
+    balances,
+    expenses,
+    // Fases seguintes acrescentam: pagamentos, comentários, notificações
   };
 }
 
@@ -187,16 +217,13 @@ export function downloadJson(obj: unknown, filename: string) {
 }
 
 /**
- * Excluir conta. Na Fase 1 a pessoa só tem dados próprios: perfil e documento privado.
- * A partir da Fase 2, despesas e pagamentos compartilhados ficam no histórico das outras pessoas,
- * anonimizados (decisão registrada em docs/adr/0004-lgpd-exclusao.md).
+ * Excluir conta. O servidor apaga o que é só da pessoa (perfil, amizades, pedidos, convites) e deixa
+ * nos squads e despesas das outras pessoas um "Conta excluída", sem nome nem foto
+ * (docs/adr/0004-lgpd-exclusao.md). Depois disso o login é apagado aqui.
  */
 export async function deleteAccount(u: User, password?: string) {
   await reauth(u, password);
-  const b = writeBatch(db);
-  b.delete(doc(db, 'profiles', u.uid));
-  b.delete(doc(db, 'users', u.uid));
-  await b.commit();
+  await httpsCallable(functions, 'deleteMyData')();
   await deleteUser(u);
   await wipeLocalData();
   sessionStorage.setItem('gs.bye', '1');

@@ -11,8 +11,8 @@ Sem anúncios e sem limites artificiais. Instalável no Android, no iPhone e no 
 
 | Fase | Conteúdo | Situação |
 |---|---|---|
-| 1. Fundação | Monorepo, design system, logo e ícones, login (Google e e-mail), confirmação de e-mail, perfil, chave Pix, preferências, LGPD, PWA, regras com testes | 🟡 falta rodar os testes das regras (Java) e publicar |
-| 2. Financeiro | Amigas, squads, despesas, 6 formas de divisão, vários pagadores, saldos (Cloud Functions) | ⏳ |
+| 1. Fundação | Monorepo, design system, logo e ícones, login (Google e e-mail), confirmação de e-mail, perfil, chave Pix, preferências, LGPD, PWA, regras com testes | ✅ |
+| 2. Financeiro | Amigas, squads, pessoas sem conta, convites, despesas, 6 formas de divisão, vários pagadores, histórico, saldos (Cloud Functions), LGPD estendida | ✅ |
 | 3. Pagamentos | Acertos, parciais, estornos, simplificação de dívidas, cobranças, celebração | ⏳ |
 | 4. Avançado | Recorrências, categorias, comentários, notificações, comprovantes, busca, relatórios, multimoedas | ⏳ |
 | 5. Sincronização | Fila offline própria, conflitos, push, instalação e atualização | ⏳ |
@@ -25,19 +25,20 @@ As decisões de arquitetura estão em [docs/adr](docs/adr).
 ```
 apps/web/              App (Vite + React + TypeScript + vite-plugin-pwa)
   public/              Ícones, favicon, termos e política de privacidade
-  src/lib/             Firebase, conta (login, perfil, Pix, LGPD) e textos de erro
-  src/state/           Sessão (usuário e documento ao vivo)
+  src/lib/             Firebase, conta (login, perfil, Pix, LGPD), amizades, squads, despesas e textos de erro
+  src/state/           Sessão, consultas ao vivo e dados compartilhados (squads, amigas, saldos)
   src/components/      Design system: botões, campos, folhas, avisos, ícones, shell, PWA
   src/pages/           Telas
   src/styles/          Tokens (cores, tipografia, espaço, movimento), base, componentes, layout
   test/                Testes do app
-packages/domain/       Regras puras (dinheiro, datas, perfil, Pix). Sem Firebase. Tudo testado.
+packages/domain/       Regras puras (dinheiro, datas, perfil, Pix, divisões, razão, despesas, squads). Sem Firebase. Tudo testado.
+functions/             Cloud Functions: gatilho das despesas (saldos), squads, convites e exclusão de conta
 tests/rules/           Testes das regras do Firestore (emulador)
 assets/brand/          Logo-fonte (SVG)
 tools/icons.mjs        Gera os ícones PNG a partir do logo
 docs/adr/              Decisões de arquitetura
 firestore.rules        Regras de segurança do Firestore
-firebase.json          Hosting, Firestore e emuladores
+firebase.json          Hosting, Firestore, Functions e emuladores
 ```
 
 ## Desenvolvimento
@@ -53,13 +54,13 @@ cp apps/web/.env.example apps/web/.env.local   # preencha com a configuração d
 | Comando | O que faz |
 |---|---|
 | `npm run dev` | App em `http://localhost:5173` |
-| `npm test` | Testes do domínio e do app |
+| `npm test` | Testes do domínio, das functions e do app |
 | `npm run test:rules` | Testes das regras do Firestore (sobe o emulador; precisa de Java) |
 | `npm run typecheck` | Verificação de tipos |
 | `npm run build` | Build de produção em `apps/web/dist` |
 | `npm run icons` | Regera os ícones a partir de `assets/brand/logo.svg` |
 | `npm run deploy` | Build e publicação no Firebase Hosting |
-| `npm run deploy:all` | Build e publicação de Hosting e regras/índices do Firestore |
+| `npm run deploy:all` | Build e publicação de Hosting, regras/índices do Firestore e Functions |
 
 **Sem `.env.local`** (ou com `VITE_USE_EMULATORS=1`), o app usa os emuladores locais: rode
 `npx firebase emulators:start --project demo-gagsplit` em outro terminal.
@@ -75,6 +76,9 @@ O GitHub Actions roda tipos, testes, regras e build em cada push e PR.
    `npm run deploy:all` (ou `npx firebase deploy --only firestore`).
 3. **App web:** "GagSplit Web". A configuração vai em `apps/web/.env.local` (não é segredo: a segurança vem das regras).
 4. **Plano Blaze** com alerta de orçamento (necessário a partir da Fase 2 para Cloud Functions e Storage).
+5. **Cloud Functions (IAM):** a conta de serviço `206672281246-compute@developer.gserviceaccount.com` precisa dos papéis
+   *Cloud Build Service Account* (para publicar) e *Cloud Datastore User* (para ler e gravar no Firestore).
+   Imagens de build com mais de 1 dia são apagadas automaticamente (política de limpeza do Artifact Registry).
 
 ## Design system
 

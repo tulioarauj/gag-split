@@ -1,6 +1,6 @@
 // Perfil: dados, chave Pix, preferências, segurança, seus dados (LGPD) e sair.
 import { useEffect, useState, type FormEvent } from 'react';
-import { CURRENCIES, formatPixKey, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
+import { CURRENCIES, DELETED_NAME, formatPixKey, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
 import { useSession } from '../state/session';
 import {
   accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, saveName, savePix, savePrefs, sendReset,
@@ -10,6 +10,7 @@ import { Avatar, Button, Field, Sheet, Spinner, Switch, TextInput } from '../com
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
 import { VERSION } from '../version';
+import { callError } from '../lib/groups';
 
 type SheetKind = '' | 'name' | 'pix' | 'password' | 'delete';
 const errCode = (e: unknown) => (e as { code?: string }).code;
@@ -23,6 +24,7 @@ export function ProfilePage() {
   const { user, data, prefs } = useSession();
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetKind>('');
+  const [exporting, setExporting] = useState(false);
 
   // Link direto para a chave Pix (/perfil#pix, vindo do Início)
   useEffect(() => { if (location.hash === '#pix') setSheet('pix'); }, []);
@@ -103,9 +105,15 @@ export function ProfilePage() {
 
       <h2 className="section-title">Privacidade (LGPD)</h2>
       <div className="card card--flush">
-        <button className="list-item" onClick={() => {
-          downloadJson(exportData(user, data), `gagsplit-meus-dados-${new Date().toISOString().slice(0, 10)}.json`);
-          toast('Arquivo com seus dados baixado.', 'success');
+        <button className="list-item" disabled={exporting} aria-busy={exporting} onClick={async () => {
+          setExporting(true);
+          try {
+            downloadJson(await exportData(user, data), `gagsplit-meus-dados-${new Date().toISOString().slice(0, 10)}.json`);
+            toast('Arquivo com seus dados baixado.', 'success');
+          } catch (e) {
+            console.error(e);
+            toast('Não deu para juntar seus dados agora. Confira a internet e tente de novo.', 'error');
+          } finally { setExporting(false); }
         }}>
           <Icon name="download" />
           <span className="list-item__label">Baixar meus dados<small>Tudo o que o GagSplit guarda de você, em JSON</small></span>
@@ -261,7 +269,7 @@ function DeleteSheet({ onClose }: { onClose: () => void }) {
       await deleteAccount(user, kind.password ? pw : undefined);
     } catch (e2) {
       const c = errCode(e2);
-      if (!isCancel(c)) setErr(authMsg(c));
+      if (!isCancel(c)) setErr(c?.startsWith('functions/') ? callError(e2) : authMsg(c));
       setBusy(false);
     }
   }
@@ -269,8 +277,12 @@ function DeleteSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="Excluir minha conta" onClose={onClose}>
       <form className="stack" onSubmit={submit} noValidate>
         <p className="ink-2">
-          Isso apaga seu perfil, suas preferências, sua chave Pix e o seu login. <b>Não dá para desfazer.</b>{' '}
+          Isso apaga seu perfil, suas preferências, sua chave Pix, suas amizades e o seu login. <b>Não dá para desfazer.</b>{' '}
           Se quiser guardar uma cópia, baixe seus dados antes.
+        </p>
+        <p className="ink-2">
+          As despesas que você dividiu continuam no histórico das outras pessoas, sem seu nome nem foto
+          (aparece “{DELETED_NAME}”). Saldos em aberto não somem: o certo é acertar antes.
         </p>
         <TextInput label={`Digite ${CONFIRM_WORD} para confirmar`} value={word} onChange={e => setWord(e.target.value)} autoCapitalize="characters" autoComplete="off" />
         {kind.password ? (
