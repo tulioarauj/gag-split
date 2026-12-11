@@ -19,7 +19,7 @@
     "preview": "npm run preview -w @gagsplit/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-gagsplit \"vitest run --root tests/rules\"",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-gagsplit \"vitest run --root tests/rules\"",
     "icons": "node tools/icons.mjs",
     "og": "node tools/og-image.mjs",
     "deploy": "npm run build && firebase deploy --only hosting",

@@ -15,6 +15,8 @@ import { FriendDetailPage, FriendInvitePage, FriendsPage, ClaimPage, GroupInvite
 import { ExpenseFormPage } from './pages/ExpenseForm';
 import { ExpenseDetailPage } from './pages/ExpenseDetail';
 import { DataProvider } from './state/data';
+import { SyncProvider } from './state/sync';
+import { SyncPage } from './pages/Sync';
 import { SearchPage } from './pages/Search';
 import { ReportsPage } from './pages/Reports';
 import { ActivityPage } from './pages/Activity';
@@ -30,7 +32,7 @@ function NotFound() {
 }
 
 function Gate() {
-  const { status } = useSession();
+  const { status, user } = useSession();
   const toast = useToast();
   useEffect(() => {
     if (sessionStorage.getItem('gs.bye')) {
@@ -44,6 +46,7 @@ function Gate() {
   if (status === 'unverified') return <VerifyEmailPage />;
   return (
     <DataProvider>
+    <SyncProvider uid={user!.uid}>
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
@@ -61,9 +64,11 @@ function Gate() {
         <Route path="buscar" element={<SearchPage />} />
         <Route path="relatorios" element={<ReportsPage />} />
         <Route path="atividade" element={<ActivityPage />} />
+        <Route path="sincronizacao" element={<SyncPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </SyncProvider>
     </DataProvider>
   );
 }

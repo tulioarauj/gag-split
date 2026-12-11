@@ -13,3 +13,5 @@ export * from './category';
 export * from './report';
 export * from './merge';
 export * from './recurrence';
+export * from './export';
+export * from './sync';

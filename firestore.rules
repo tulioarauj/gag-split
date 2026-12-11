@@ -104,6 +104,14 @@ service cloud.firestore {
     }
 
     // Notificações: só as Cloud Functions criam; a pessoa lê, marca como lida e apaga as suas.
+    // Aparelhos com push ligado: só a dona lê e grava (o servidor usa o token para mandar o push)
+    match /users/{uid}/devices/{did} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && request.resource.data.keys().hasOnly(['token', 'label', 'at'])
+        && request.resource.data.token is string && request.resource.data.token.size() > 0 && request.resource.data.token.size() <= 4096
+        && request.resource.data.label is string && request.resource.data.label.size() <= 60
+        && request.resource.data.at == request.time;
+    }
     match /users/{uid}/notifications/{nid} {
       allow read, delete: if isOwner(uid);
       allow update: if isOwner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
@@ -211,6 +219,13 @@ service cloud.firestore {
     }
     function canReadExpense(d) {
       return signedIn() && (me() in d.involved || (d.groupId != null && wasInGroup(d.groupId)));
+    }
+    // "Baixar meus dados" (LGPD): listar, em todas as despesas, só os comprovantes e comentários da própria pessoa
+    match /{path=**}/receipts/{rid} {
+      allow list: if signedIn() && resource.data.by == me();
+    }
+    match /{path=**}/comments/{cid} {
+      allow list: if signedIn() && resource.data.by == me();
     }
     // Repetições (contas fixas e parcelas): só o servidor grava; lê quem está nelas ou no squad
     match /recurrences/{rid} {

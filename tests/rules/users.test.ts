@@ -125,6 +125,18 @@ describe('profiles/{uid}', () => {
     await assertSucceeds(getDocs(query(col, where('emailHash', '==', HASH), limit(1))));
   });
 
+  it('aparelhos com push: só a dona grava e lê; formato conferido', async () => {
+    const ana = verified('ana');
+    const dev = { token: 'tok-123', label: 'Chrome no Android', at: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(ana, 'users/ana/devices/d1'), dev));
+    await assertSucceeds(getDoc(doc(ana, 'users/ana/devices/d1')));
+    await assertFails(getDoc(doc(verified('bia'), 'users/ana/devices/d1')));
+    await assertFails(setDoc(doc(verified('bia'), 'users/ana/devices/d2'), dev));
+    await assertFails(setDoc(doc(ana, 'users/ana/devices/d3'), { ...dev, extra: true }));
+    await assertFails(setDoc(doc(ana, 'users/ana/devices/d4'), { ...dev, token: '' }));
+    await assertSucceeds(deleteDoc(doc(ana, 'users/ana/devices/d1')));
+  });
+
   it('coleções não previstas ficam fechadas', async () => {
     await assertFails(setDoc(doc(verified('ana'), 'qualquer/coisa'), { a: 1 }));
   });

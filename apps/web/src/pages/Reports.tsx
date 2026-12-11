@@ -3,7 +3,8 @@
 // ao lado de cada barra, dica no foco/toque e a opção de ver tudo como tabela.
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { categoryOf, dayKeyOf, monthlySpending, monthRange, shiftMonth, spendingReport } from '@gagsplit/domain';
+import { categoryOf, countsAsSpending, dayKeyOf, expensesTable, monthlySpending, monthRange, shiftMonth, spendingReport } from '@gagsplit/domain';
+import { ExportButtons } from '../components/ExportButtons';
 import { useSession } from '../state/session';
 import { useData } from '../state/data';
 import { useMyExpenses } from '../state/mine';
@@ -71,7 +72,12 @@ export function ReportsPage() {
         </EmptyState>
       ) : (
         <>
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--s-2)' }}>
+            {rep.count ? (
+              <ExportButtons label="Exportar o mês (CSV)" base={`gagsplit-${month}-${currency}`} table={() => expensesTable(
+                mine.items.filter(e => countsAsSpending(e) && e.currency === currency && e.date >= from && e.date <= to).sort((a, b) => a.date.localeCompare(b.date)),
+                uid, id => (id === uid ? 'Você' : data.person(id).name), groupName)} />
+            ) : <span />}
             <button className="btn btn--ghost btn--sm" aria-pressed={asTable} onClick={() => setAsTable(!asTable)}>
               {asTable ? 'Ver gráficos' : 'Ver como tabela'}
             </button>

@@ -1,6 +1,8 @@
-// Notificações dentro do app (users/{uid}/notifications). Parte pura: quem recebe e o texto.
+// Notificações dentro do app (users/{uid}/notifications) e push nos aparelhos. Parte pura: quem recebe e o texto.
 // Ids determinísticos (evento + revisão): reentregas do mesmo evento não duplicam nada.
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
+import { logger } from 'firebase-functions';
 import { formatMoney, isGhost, type ExpenseDoc } from '@gagsplit/domain';
 
 export type NotifType = 'expense' | 'payment' | 'comment' | 'friend' | 'squad';
@@ -63,14 +65,37 @@ export function commentNotifs(eid: string, cid: string, e: ExpenseDoc, by: strin
 export async function deliver(list: Notif[]) {
   if (!list.length) return;
   const db = getFirestore();
-  const b = db.batch();
   const expireAt = Timestamp.fromMillis(Date.now() + KEEP_DAYS * 864e5);
-  for (const n of list) {
-    b.set(db.doc(`users/${n.to}/notifications/${n.id}`), {
-      type: n.type, title: n.title, body: n.body, link: n.link, actor: n.actor, read: false, at: FieldValue.serverTimestamp(), expireAt,
-    });
+  // create (não set): se o aviso já existe, este evento já foi entregue antes e não ganha push repetido
+  const made = await Promise.all(list.map(n => db.doc(`users/${n.to}/notifications/${n.id}`).create({
+    type: n.type, title: n.title, body: n.body, link: n.link, actor: n.actor, read: false, at: FieldValue.serverTimestamp(), expireAt,
+  }).then(() => n, e => { if (e?.code === 6) return null; throw e; })));
+  await sendPush(made.filter((n): n is Notif => !!n)).catch(e => logger.error('push falhou', e));
+}
+
+/** Push para os aparelhos de cada pessoa (users/{uid}/devices). Tokens que não valem mais são apagados. */
+export async function sendPush(list: Notif[]) {
+  if (!list.length) return;
+  const db = getFirestore();
+  const byUser = new Map<string, Notif[]>();
+  for (const n of list) byUser.set(n.to, [...(byUser.get(n.to) ?? []), n]);
+  for (const [uid, ns] of byUser) {
+    const devs = await db.collection(`users/${uid}/devices`).get();
+    if (devs.empty) continue;
+    const tokens = devs.docs.map(d => d.get('token') as string);
+    for (const n of ns) {
+      const r = await getMessaging().sendEachForMulticast({
+        tokens,
+        webpush: { headers: { Urgency: 'normal', TTL: String(3 * 86400) }, data: { title: n.title, body: n.body, link: n.link, tag: n.id } },
+      });
+      r.responses.forEach((x, i) => {
+        const code = x.error?.code ?? '';
+        if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
+          void devs.docs[i].ref.delete().catch(() => undefined);
+        }
+      });
+    }
   }
-  await b.commit();
 }
 
 /** Nomes do perfil público (para os textos). `known` traz nomes já à mão (ex.: membros do squad, sem conta incluídos). */

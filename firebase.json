@@ -36,7 +36,7 @@
         ]
       },
       {
-        "source": "/@(sw.js|registerSW.js|workbox-*.js)",
+        "source": "/@(sw.js|push-sw.js|registerSW.js|workbox-*.js)",
         "headers": [
           {
             "key": "Cache-Control",
