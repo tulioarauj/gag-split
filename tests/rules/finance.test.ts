@@ -1,0 +1,157 @@
+// Caso 17: permissões entre usuários e squads (amizades, squads, despesas, saldos).
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import {
+  collection, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+} from 'firebase/firestore';
+
+let env: RulesTestEnvironment;
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-gagsplit',
+    firestore: { rules: readFileSync(resolve(__dirname, '../../firestore.rules'), 'utf8') },
+  });
+});
+afterAll(async () => { await env?.cleanup(); });
+beforeEach(async () => { await env.clearFirestore(); });
+
+const as = (uid: string) => env.authenticatedContext(uid, { email: `${uid}@ex.com`, email_verified: true }).firestore();
+const seed = (path: string, data: Record<string, unknown>) =>
+  env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), path), data); });
+
+const member = (name: string, role = 'member', kind = 'user', active = true) => ({ name, photo: '', kind, role, active });
+const group = (extra: Record<string, unknown> = {}) => ({
+  name: 'Viagem', description: '', type: 'trip', currency: 'BRL', createdBy: 'ana',
+  memberIds: ['ana', 'bia'], pastIds: ['cris'],
+  members: { ana: member('Ana', 'admin'), bia: member('Bia'), cris: member('Cris', 'member', 'user', false), g_semconta000001: member('Duda', 'member', 'ghost') },
+  status: 'active', simplify: true, ...extra,
+});
+const expense = (extra: Record<string, unknown> = {}) => ({
+  groupId: 'g1', description: 'Mercado', amount: 9000, currency: 'BRL', date: '2026-12-11',
+  payers: [{ id: 'ana', amount: 9000 }], split: { mode: 'equal', entries: [{ id: 'ana', value: 1 }, { id: 'bia', value: 1 }] },
+  shares: [{ id: 'ana', amount: 4500 }, { id: 'bia', amount: 4500 }], involved: ['ana', 'bia'], notes: '', deleted: false,
+  createdBy: 'ana', createdAt: serverTimestamp(), updatedBy: 'ana', updatedAt: serverTimestamp(), rev: 1, status: 'pending', ...extra,
+});
+
+describe('amizades', () => {
+  it('pedido, aceite nos dois lados e desfazer', async () => {
+    const ana = as('ana'), bia = as('bia');
+    await assertSucceeds(setDoc(doc(ana, 'friendRequests/ana_bia'), { from: 'ana', to: 'bia', fromName: 'Ana', fromPhoto: '', at: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(bia, 'friendRequests/ana_bia')));
+    await assertFails(getDoc(doc(as('cris'), 'friendRequests/ana_bia')));
+    const b = writeBatch(bia);
+    b.set(doc(bia, 'users/bia/friends/ana'), { name: 'Ana', photo: '', since: serverTimestamp() });
+    b.set(doc(bia, 'users/ana/friends/bia'), { name: 'Bia', photo: '', since: serverTimestamp() });
+    b.delete(doc(bia, 'friendRequests/ana_bia'));
+    await assertSucceeds(b.commit());
+    await assertSucceeds(deleteDoc(doc(ana, 'users/bia/friends/ana')));
+  });
+  it('ninguém vira amiga de outra pessoa sem pedido aceito', async () => {
+    await assertFails(setDoc(doc(as('ana'), 'users/ana/friends/bia'), { name: 'Bia', photo: '', since: serverTimestamp() }));
+    await assertFails(setDoc(doc(as('ana'), 'users/bia/friends/ana'), { name: 'Ana', photo: '', since: serverTimestamp() }));
+  });
+  it('pedido em nome de outra pessoa é recusado', async () => {
+    await assertFails(setDoc(doc(as('cris'), 'friendRequests/ana_bia'), { from: 'ana', to: 'bia', fromName: 'Ana', fromPhoto: '', at: serverTimestamp() }));
+  });
+  it('busca de perfil só com limite 1', async () => {
+    await seed('profiles/bia', { name: 'Bia', photo: '', emailHash: 'b'.repeat(64) });
+    await assertSucceeds(getDocs(query(collection(as('ana'), 'profiles'), where('emailHash', '==', 'b'.repeat(64)), limit(1))));
+    await assertFails(getDocs(query(collection(as('ana'), 'profiles'), limit(50))));
+  });
+});
+
+describe('squads', () => {
+  it('quem cria vira admin e única integrante', async () => {
+    const ana = as('ana');
+    await assertSucceeds(setDoc(doc(ana, 'groups/novo'), {
+      name: 'Casa', description: '', type: 'home', currency: 'BRL', createdBy: 'ana', memberIds: ['ana'], pastIds: [],
+      members: { ana: member('Ana', 'admin') }, status: 'active', simplify: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(ana, 'groups/outro'), {
+      name: 'Casa', description: '', type: 'home', currency: 'BRL', createdBy: 'ana', memberIds: ['ana', 'bia'], pastIds: [],
+      members: { ana: member('Ana', 'admin'), bia: member('Bia') }, status: 'active', simplify: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+  });
+  it('membros e ex-membros leem; estranhos não', async () => {
+    await seed('groups/g1', group());
+    await assertSucceeds(getDoc(doc(as('bia'), 'groups/g1')));
+    await assertSucceeds(getDoc(doc(as('cris'), 'groups/g1')));
+    await assertFails(getDoc(doc(as('estranha'), 'groups/g1')));
+  });
+  it('só admin edita, e nunca a lista de membros pelo app', async () => {
+    await seed('groups/g1', group());
+    await assertSucceeds(updateDoc(doc(as('ana'), 'groups/g1'), { name: 'Viagem 2027', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('bia'), 'groups/g1'), { name: 'Golpe', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('ana'), 'groups/g1'), { memberIds: ['ana', 'bia', 'estranha'], updatedAt: serverTimestamp() }));
+  });
+  it('saldos: só leitura, e só para quem é do squad ou do par', async () => {
+    await seed('groups/g1', group());
+    await seed('groupBalances/g1', { byCurrency: {} });
+    await seed('pairBalances/ana_bia', { ids: ['ana', 'bia'], byCurrency: { BRL: 100 } });
+    await assertSucceeds(getDoc(doc(as('bia'), 'groupBalances/g1')));
+    await assertFails(getDoc(doc(as('estranha'), 'groupBalances/g1')));
+    await assertFails(setDoc(doc(as('ana'), 'groupBalances/g1'), { byCurrency: { BRL: { net: { ana: 999999 }, pairs: {} } } }));
+    await assertSucceeds(getDoc(doc(as('ana'), 'pairBalances/ana_bia')));
+    await assertFails(getDoc(doc(as('cris'), 'pairBalances/ana_bia')));
+    await assertFails(setDoc(doc(as('ana'), 'pairBalances/ana_bia'), { ids: ['ana', 'bia'], byCurrency: { BRL: 999999 } }));
+  });
+});
+
+describe('despesas', () => {
+  beforeEach(async () => { await seed('groups/g1', group()); });
+
+  it('membro lança despesa pendente no squad', async () => {
+    await assertSucceeds(setDoc(doc(as('ana'), 'expenses/e1'), expense()));
+  });
+  it('recusa: quem não é membro, ex-membro, status já postado, participante de fora', async () => {
+    await assertFails(setDoc(doc(as('estranha'), 'expenses/e1'), expense({ createdBy: 'estranha', updatedBy: 'estranha' })));
+    await assertFails(setDoc(doc(as('cris'), 'expenses/e1'), expense({ createdBy: 'cris', updatedBy: 'cris' })));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1'), expense({ status: 'posted' })));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1'), expense({ involved: ['ana', 'estranha'] })));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1'), expense({ amount: 90.5 })));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1'), expense({ postedRev: 1 })));
+  });
+  it('membro sem conta pode participar', async () => {
+    await assertSucceeds(setDoc(doc(as('ana'), 'expenses/e1'), expense({ involved: ['ana', 'g_semconta000001'] })));
+  });
+  it('squad encerrado não recebe despesa nova', async () => {
+    await seed('groups/g1', group({ status: 'archived' }));
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e1'), expense()));
+  });
+  it('leitura: participantes e membros (atuais e antigos)', async () => {
+    await seed('expenses/e1', { ...expense(), createdAt: null, updatedAt: null });
+    await assertSucceeds(getDoc(doc(as('bia'), 'expenses/e1')));
+    await assertSucceeds(getDoc(doc(as('cris'), 'expenses/e1')));
+    await assertFails(getDoc(doc(as('estranha'), 'expenses/e1')));
+  });
+  it('edição sobe a revisão de 1 em 1; a segunda edição da mesma versão falha (conflito)', async () => {
+    await seed('expenses/e1', { ...expense(), createdAt: null, updatedAt: null, status: 'posted', postedRev: 1 });
+    const bia = as('bia');
+    const ref = doc(bia, 'expenses/e1');
+    await assertSucceeds(updateDoc(ref, { description: 'Feira', rev: 2, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('ana'), 'expenses/e1'), { description: 'Outra', rev: 2, status: 'pending', updatedBy: 'ana', updatedAt: serverTimestamp() }));
+  });
+  it('o app não mexe nos campos do servidor nem apaga de vez', async () => {
+    await seed('expenses/e1', { ...expense(), createdAt: null, updatedAt: null, status: 'posted', postedRev: 1 });
+    await assertFails(updateDoc(doc(as('ana'), 'expenses/e1'), { postedRev: 9, rev: 2, status: 'pending', updatedBy: 'ana', updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(as('ana'), 'expenses/e1')));
+    await assertSucceeds(updateDoc(doc(as('ana'), 'expenses/e1'), { deleted: true, rev: 2, status: 'pending', updatedBy: 'ana', updatedAt: serverTimestamp() }));
+  });
+  it('fora de squad: só quem participa grava e lê', async () => {
+    const solo = expense({ groupId: null });
+    await assertSucceeds(setDoc(doc(as('ana'), 'expenses/e2'), solo));
+    await assertFails(setDoc(doc(as('cris'), 'expenses/e3'), expense({ groupId: null, createdBy: 'cris', updatedBy: 'cris' })));
+    await assertFails(getDoc(doc(as('cris'), 'expenses/e2')));
+  });
+  it('consulta por squad funciona para membros', async () => {
+    await seed('expenses/e1', { ...expense(), createdAt: null, updatedAt: null });
+    await assertSucceeds(getDocs(query(collection(as('bia'), 'expenses'), where('groupId', '==', 'g1'))));
+    await assertFails(getDocs(query(collection(as('estranha'), 'expenses'), where('groupId', '==', 'g1'))));
+  });
+  it('ninguém lê o razão interno', async () => {
+    await seed('ledgerCurrent/exp_e1', { rev: 1 });
+    await assertFails(getDoc(doc(as('ana'), 'ledgerCurrent/exp_e1')));
+  });
+});

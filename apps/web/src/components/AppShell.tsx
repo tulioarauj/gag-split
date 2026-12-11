@@ -1,12 +1,15 @@
 // Estrutura das telas logadas: barra inferior no celular, lateral no computador.
-// Só aparecem destinos que já funcionam: Squads, Amigas e Atividade entram com as Fases 2 a 4.
+// Só aparecem destinos que já funcionam (Atividade entra com as notificações, na Fase 4).
 import { NavLink, Outlet } from 'react-router';
 import { Icon, type IconName } from './Icon';
 import { Logo, Wordmark } from './ui';
 import { InstallHint, UpdatePrompt } from './Pwa';
 
-const NAV: { to: string; label: string; icon: IconName }[] = [
+const NAV: { to: string; label: string; icon: IconName; fab?: boolean }[] = [
   { to: '/', label: 'Início', icon: 'home' },
+  { to: '/squads', label: 'Squads', icon: 'squad' },
+  { to: '/lancar', label: 'Lançar', icon: 'plus', fab: true },
+  { to: '/amigas', label: 'Amigas', icon: 'users' },
   { to: '/perfil', label: 'Perfil', icon: 'user' },
 ];
 
@@ -15,7 +18,8 @@ function Links() {
     <ul>
       {NAV.map(n => (
         <li key={n.to}>
-          <NavLink to={n.to} end className="nav-link">
+          <NavLink to={n.to} end={n.to === '/'} className={`nav-link${n.fab ? ' nav-link--fab' : ''}`}
+            aria-label={n.fab ? 'Lançar uma conta' : undefined}>
             <span className="nav-link__icon"><Icon name={n.icon} /></span>
             {n.label}
           </NavLink>
