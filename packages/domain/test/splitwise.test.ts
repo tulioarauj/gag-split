@@ -2,9 +2,9 @@
 // (nomes viraram "Pessoa A".."Pessoa Q" e as descrições viraram "Despesa N" / "Pagamento N").
 // Cada linha do CSV traz quanto o lançamento mudou o saldo de cada pessoa. O teste remonta cada despesa
 // (quem pagou e a parte de cada um), recalcula com as regras do GagSplit e compara.
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+// O Vitest entrega o arquivo como texto (?raw): o domínio continua sem depender do Node
+import text from './fixtures/splitwise-viagem.csv?raw';
 import {
   addEffect, computeShares, expenseEffect, settlementEffect, simplifyDebts, type Effect, type SplitSpec,
 } from '../src';
@@ -12,7 +12,6 @@ import {
 interface Row { date: string; desc: string; category: string; cost: number; nets: Record<string, number> }
 
 const cents = (s: string) => Math.round(Number(s.trim()) * 100);
-const text = readFileSync(fileURLToPath(new URL('./fixtures/splitwise-viagem.csv', import.meta.url)), 'utf8');
 const [header, ...lines] = text.trim().split('\n');
 const people = header.split(',').slice(5);
 const all: Row[] = lines.map(l => {
