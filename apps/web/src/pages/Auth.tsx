@@ -41,7 +41,18 @@ export function AuthPage() {
 
   async function google() {
     setBusy(true); setErr('');
-    try { await signInGoogle(); } catch (e) { setErr(authMsg((e as { code?: string }).code)); } finally { setBusy(false); }
+    // Se a pessoa fechar a janela do Google, o Firebase só avisa ~10 s depois (espera um login atrasado).
+    // Quando o app volta a ter foco, o botão já é liberado; se o login deu certo, a tela troca sozinha.
+    // No celular a janela do Google é outra aba: a volta chega como visibilitychange.
+    const release = () => setTimeout(() => setBusy(false), 500);
+    const onVisible = () => { if (document.visibilityState === 'visible') release(); };
+    window.addEventListener('focus', release);
+    document.addEventListener('visibilitychange', onVisible);
+    try { await signInGoogle(); } catch (e) { setErr(authMsg((e as { code?: string }).code)); } finally {
+      window.removeEventListener('focus', release);
+      document.removeEventListener('visibilitychange', onVisible);
+      setBusy(false);
+    }
   }
 
   async function submit(e: FormEvent) {
