@@ -12,3 +12,7 @@ ui-debug.log*
 *-firebase-adminsdk-*.json
 .DS_Store
 Thumbs.db
+
+# Testes de ponta a ponta
+playwright-report/
+test-results/

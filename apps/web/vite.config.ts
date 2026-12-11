@@ -52,7 +52,19 @@ export default defineConfig({
     }),
   ],
   // Sem sourcemaps no ar: o código é "todos os direitos reservados"
-  build: { target: 'es2022', sourcemap: false },
+  build: {
+    target: 'es2022', sourcemap: false,
+    chunkSizeWarningLimit: 900, // o pacote do Firebase (Firestore offline + Auth) passa de 500 KB sem compactar
+    // Bibliotecas em arquivos próprios: mudam pouco, então ficam em cache entre as versões do app
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (/node_modules[\\/](@firebase|firebase|re2js)[\\/]/.test(id)) return 'firebase';
+          if (/node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/.test(id)) return 'react';
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     include: ['test/**/*.test.{ts,tsx}'],

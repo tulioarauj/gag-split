@@ -159,6 +159,21 @@ export async function ensureNick(u: User, data: UserDoc): Promise<void> {
   await b.commit();
 }
 
+/**
+ * A foto vem do Google e o endereço muda (ou para de funcionar) quando a pessoa troca a foto lá.
+ * A cada acesso, pega a foto atual do provedor; o servidor (onProfileUpdate) leva a troca para squads e amizades.
+ */
+export async function syncProviderPhoto(u: User, data: UserDoc): Promise<void> {
+  const fresh = safePhoto(u.providerData.find(p => p.providerId === 'google.com')?.photoURL ?? null);
+  if (!fresh || fresh === data.photo) return;
+  const cur = await readProfile(u.uid);
+  if (!cur?.nick) return; // sem @nick o perfil não passa nas regras; o ensureNick resolve e tenta de novo depois
+  const b = writeBatch(db);
+  b.update(doc(db, 'users', u.uid), { photo: fresh, updatedAt: serverTimestamp() });
+  await putProfile(b, u.uid, { name: data.name, photo: fresh, email: data.email, nick: cur.nick, searchable: cur.searchable ?? true });
+  await b.commit();
+}
+
 /** Trocar o @nick. Devolve a mensagem de erro ou null. */
 export async function saveNick(u: User, data: UserDoc, raw: string): Promise<string | null> {
   const nick = cleanNick(raw);

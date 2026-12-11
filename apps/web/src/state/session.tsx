@@ -4,7 +4,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { cleanPrefs, DEFAULT_PREFS, type Preferences } from '@gagsplit/domain';
 import { auth, db } from '../lib/firebase';
-import { applyMotion, ensureNick, ensureUserDocs, finishRedirect, type UserDoc } from '../lib/account';
+import { applyMotion, ensureNick, ensureUserDocs, finishRedirect, syncProviderPhoto, type UserDoc } from '../lib/account';
 
 export type SessionStatus = 'loading' | 'signedOut' | 'unverified' | 'ready';
 
@@ -47,8 +47,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         stop = onSnapshot(doc(db, 'users', user.uid), s => {
           const d = s.exists() ? (s.data() as UserDoc) : null;
           setData(d);
-          // Contas antigas ganham um @nick (uma vez por sessão; offline tenta de novo na próxima)
-          if (d && !nickChecked && navigator.onLine) { nickChecked = true; ensureNick(user, d).catch(e => console.warn('nick', e)); }
+          // Contas antigas ganham um @nick e a foto do Google é atualizada (uma vez por sessão; offline tenta na próxima)
+          if (d && !nickChecked && navigator.onLine) { nickChecked = true; ensureNick(user, d).then(() => syncProviderPhoto(user, d)).catch(e => console.warn('perfil', e)); }
         }, e => console.error(e));
       });
     return () => { alive = false; stop(); };

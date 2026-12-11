@@ -3,7 +3,8 @@
 import { NavLink, Outlet } from 'react-router';
 import { CelebrationHost } from './Celebrate';
 import { Icon, type IconName } from './Icon';
-import { Logo, Wordmark } from './ui';
+import { Logo, Spinner, Wordmark } from './ui';
+import { Suspense } from 'react';
 import { InstallHint, UpdatePrompt } from './Pwa';
 import { SyncBanner } from '../pages/Sync';
 
@@ -44,7 +45,7 @@ export function AppShell() {
         <UpdatePrompt />
         <InstallHint />
         <SyncBanner />
-        <Outlet />
+        <Suspense fallback={<Spinner />}><Outlet /></Suspense>
       </main>
       <nav className="bottom-nav" aria-label="Menu">
         <Links />

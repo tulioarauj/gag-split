@@ -3,7 +3,6 @@
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
-import { connectStorageEmulator, getStorage } from 'firebase/storage';
 import {
   clearIndexedDbPersistence, connectFirestoreEmulator, initializeFirestore, memoryLocalCache,
   persistentLocalCache, persistentMultipleTabManager, terminate, type Firestore,
@@ -51,13 +50,11 @@ function makeDb(): Firestore {
 export const db = makeDb();
 // Functions na mesma região do Firestore (São Paulo)
 export const functions = getFunctions(app, 'southamerica-east1');
-export const storage = getStorage(app);
 
 if (usingEmulators) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
-  connectStorageEmulator(storage, '127.0.0.1', 9199);
 }
 
 /** Apaga os dados guardados no aparelho (chamado ao sair). Precisa encerrar o Firestore antes. */

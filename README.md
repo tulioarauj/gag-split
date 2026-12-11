@@ -15,8 +15,8 @@ Sem anúncios e sem limites artificiais. Instalável no Android, no iPhone e no 
 | 2. Financeiro | Amizades, squads, pessoas sem conta, convites, despesas, 6 formas de divisão, vários pagadores, histórico, saldos (Cloud Functions), LGPD estendida | ✅ |
 | 3. Pagamentos | Acertos, parciais, estornos, simplificação de dívidas, Pix copia e cola, cobranças, celebração | ✅ |
 | 4. Avançado | Repetições e parcelas, categorias, comentários, notificações, comprovantes, busca, relatórios, @nick, busca de pessoas, assumir lugar de quem estava sem conta. Multimoedas (câmbio) fica para depois | ✅ |
-| 5. Sincronização | Fila de sincronização própria, conflitos, push, instalação e atualização, exportar CSV | ✅ (no preview) |
-| 6. Qualidade | Testes de ponta a ponta, segurança, acessibilidade, desempenho, deploy | ⏳ |
+| 5. Sincronização | Fila de sincronização própria, conflitos, push, instalação e atualização, exportar CSV | ✅ |
+| 6. Qualidade | Testes de ponta a ponta (Playwright), acessibilidade (axe), CSP, telas sob demanda, conferência diária dos saldos | ⏳ (no preview) |
 
 As decisões de arquitetura estão em [docs/adr](docs/adr).
 
@@ -33,7 +33,8 @@ apps/web/              App (Vite + React + TypeScript + vite-plugin-pwa)
   test/                Testes do app
 packages/domain/       Regras puras (dinheiro, datas, perfil, Pix, divisões, razão, despesas, squads, acertos). Sem Firebase. Tudo testado.
 functions/             Cloud Functions: gatilho das despesas e pagamentos (saldos), squads, convites, Pix e exclusão de conta
-tests/rules/           Testes das regras do Firestore (emulador)
+tests/rules/           Testes das regras do Firestore e do Storage (emulador)
+e2e/                   Testes de ponta a ponta (Playwright + emuladores) e acessibilidade (axe)
 assets/brand/          Logo-fonte (SVG)
 tools/icons.mjs        Gera os ícones PNG a partir do logo
 docs/adr/              Decisões de arquitetura
@@ -55,7 +56,9 @@ cp apps/web/.env.example apps/web/.env.local   # preencha com a configuração d
 |---|---|
 | `npm run dev` | App em `http://localhost:5173` |
 | `npm test` | Testes do domínio, das functions e do app |
-| `npm run test:rules` | Testes das regras do Firestore (sobe o emulador; precisa de Java) |
+| `npm run test:rules` | Testes das regras do Firestore e do Storage (sobe o emulador; precisa de Java) |
+| `npm run test:e2e` | Testes de ponta a ponta e de acessibilidade (build + emuladores; precisa de Java e de `npx playwright install chromium`) |
+| `TELAS=1 npm run test:e2e` | Também tira capturas das telas em celular, tablet e computador (`test-results/telas/`) |
 | `npm run typecheck` | Verificação de tipos |
 | `npm run build` | Build de produção em `apps/web/dist` |
 | `npm run icons` | Regera os ícones a partir de `assets/brand/logo.svg` |
@@ -67,7 +70,7 @@ cp apps/web/.env.example apps/web/.env.local   # preencha com a configuração d
 `npx firebase emulators:start --project demo-gagsplit` em outro terminal.
 
 **Fluxo:** desenvolva numa branch `dev_*`, abra um pull request para `main` e publique depois do merge.
-O GitHub Actions roda tipos, testes, regras e build em cada push e PR.
+O GitHub Actions roda tipos, testes, regras, build e os testes de ponta a ponta em cada push e PR.
 
 ## Configuração do Firebase (já feita no projeto `gag-split`)
 

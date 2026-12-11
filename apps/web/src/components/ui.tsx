@@ -1,5 +1,5 @@
 // Componentes básicos do design system GagSplit.
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Icon } from './Icon';
 
 type Variant = 'primary' | 'brand' | 'gold' | 'ghost' | 'danger' | 'google' | 'default';
@@ -54,9 +54,13 @@ export function Switch({ label, hint, checked, onChange }: { label: string; hint
 
 export function Avatar({ name, photo, size }: { name: string; photo?: string; size?: 'sm' | 'lg' }) {
   const initials = (name || '?').trim().split(/\s+/).slice(0, 2).map(s => s[0]?.toUpperCase() ?? '').join('');
+  // Foto do provedor (ex.: Google) pode expirar ou falhar: aí ficam as iniciais, nunca o ícone de imagem quebrada.
+  const [failed, setFailed] = useState('');
+  const show = photo && failed !== photo;
   return (
-    <span className={`avatar${size ? ' avatar--' + size : ''}`} aria-hidden="true">
-      {photo ? <img src={photo} alt="" referrerPolicy="no-referrer" /> : initials}
+    // As iniciais são desenho (CSS), não texto: assim não entram no nome acessível do link ou botão em volta.
+    <span className={`avatar${size ? ' avatar--' + size : ''}`} aria-hidden="true" data-initials={show ? undefined : initials}>
+      {show ? <img src={photo} alt="" referrerPolicy="no-referrer" onError={() => setFailed(photo)} /> : null}
     </span>
   );
 }

@@ -1,5 +1,5 @@
 // Rotas. Sem login: tela de acesso. Logada sem e-mail confirmado: confirmação. Logada: o app.
-import { useEffect } from 'react';
+import { lazy, useEffect } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router';
 import { SessionProvider, useSession } from './state/session';
 import { ToastProvider, useToast } from './components/Toasts';
@@ -9,18 +9,25 @@ import { Icon } from './components/Icon';
 import { AuthPage } from './pages/Auth';
 import { VerifyEmailPage } from './pages/VerifyEmail';
 import { HomePage } from './pages/Home';
-import { ProfilePage } from './pages/Profile';
-import { GroupDetailPage, GroupsPage } from './pages/Groups';
-import { FriendDetailPage, FriendInvitePage, FriendsPage, ClaimPage, GroupInvitePage } from './pages/Friends';
-import { ExpenseFormPage } from './pages/ExpenseForm';
-import { ExpenseDetailPage } from './pages/ExpenseDetail';
 import { DataProvider } from './state/data';
 import { SyncProvider } from './state/sync';
-import { SyncPage } from './pages/Sync';
-import { SearchPage } from './pages/Search';
-import { ReportsPage } from './pages/Reports';
-import { ActivityPage } from './pages/Activity';
 import { onWriteError } from './lib/expenses';
+// Telas carregadas sob demanda: a primeira abertura baixa só o Início (o resto vem quando a tela é aberta)
+const ProfilePage = lazy(() => import('./pages/Profile').then(m => ({ default: m.ProfilePage })));
+const GroupDetailPage = lazy(() => import('./pages/Groups').then(m => ({ default: m.GroupDetailPage })));
+const GroupsPage = lazy(() => import('./pages/Groups').then(m => ({ default: m.GroupsPage })));
+const FriendDetailPage = lazy(() => import('./pages/Friends').then(m => ({ default: m.FriendDetailPage })));
+const FriendInvitePage = lazy(() => import('./pages/Friends').then(m => ({ default: m.FriendInvitePage })));
+const FriendsPage = lazy(() => import('./pages/Friends').then(m => ({ default: m.FriendsPage })));
+const ClaimPage = lazy(() => import('./pages/Friends').then(m => ({ default: m.ClaimPage })));
+const GroupInvitePage = lazy(() => import('./pages/Friends').then(m => ({ default: m.GroupInvitePage })));
+const ExpenseFormPage = lazy(() => import('./pages/ExpenseForm').then(m => ({ default: m.ExpenseFormPage })));
+const ExpenseDetailPage = lazy(() => import('./pages/ExpenseDetail').then(m => ({ default: m.ExpenseDetailPage })));
+const SearchPage = lazy(() => import('./pages/Search').then(m => ({ default: m.SearchPage })));
+const ReportsPage = lazy(() => import('./pages/Reports').then(m => ({ default: m.ReportsPage })));
+const ActivityPage = lazy(() => import('./pages/Activity').then(m => ({ default: m.ActivityPage })));
+const SyncPage = lazy(() => import('./pages/Sync').then(m => ({ default: m.SyncPage })));
+
 
 function NotFound() {
   return (
