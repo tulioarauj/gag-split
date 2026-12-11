@@ -3,6 +3,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { signUp } from './helpers';
 
+// Com movimento reduzido as janelas abrem sem animação: o axe mede as cores finais, não um quadro do fade.
+test.use({ reducedMotion: 'reduce' });
+
 async function scan(page: Page, where: string) {
   // meta-viewport: o zoom fica bloqueado por decisão do produto (o gesto da palma para screenshot no Android
   // dava zoom sem querer). As fontes têm tamanho legível e os campos usam 16px.
