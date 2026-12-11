@@ -1,5 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* App, não site: sem zoom por toque duplo (o zoom de pinça é limitado no viewport do index.html) */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body {
   font: var(--fw-regular) var(--fs-md)/1.45 var(--font-body);
