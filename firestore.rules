@@ -10,7 +10,8 @@ service cloud.firestore {
 
     function photoOk(d) {
       return !('photo' in d) || (d.photo is string && d.photo.size() <= 2000
-        && (d.photo == '' || d.photo.matches('^https://[^"\'<> ]*$')));
+        // https sempre; o emulador do Storage (só nos testes) serve por http://127.0.0.1:9199
+        && (d.photo == '' || d.photo.matches('^(https://|http://127[.]0[.]0[.]1:9199/)[^"\'<> ]*$')));
     }
 
     function prefsOk(p) {

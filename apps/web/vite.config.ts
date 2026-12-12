@@ -44,11 +44,13 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         // Fotos de perfil (Google) ficam guardadas para o app abrir bonito sem internet
         runtimeCaching: [{
-          urlPattern: ({ url }) => url.hostname.endsWith('googleusercontent.com'),
+          // Fotos de perfil: as copiadas/enviadas para o Storage (avatars/...) e, até a cópia, as do Google.
+          // Cada foto nova tem endereço novo, então guardar sem reconferir é seguro.
+          urlPattern: ({ url }) => url.hostname.endsWith('googleusercontent.com')
+            || (url.hostname === 'firebasestorage.googleapis.com' && url.pathname.includes('/o/avatars%2F')),
           handler: 'CacheFirst',
-          // v2: o service worker só atualiza quando este arquivo muda; o nome novo força a troca (a CSP nova
-          // libera o googleusercontent.com para o SW baixar as fotos).
-          options: { cacheName: 'fotos-v2', expiration: { maxEntries: 80, maxAgeSeconds: 14 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
+          // v3: o service worker só atualiza quando este arquivo muda; o nome novo força a troca.
+          options: { cacheName: 'fotos-v3', expiration: { maxEntries: 120, maxAgeSeconds: 30 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
         }],
       },
     }),

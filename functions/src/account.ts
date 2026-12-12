@@ -63,6 +63,8 @@ export const deleteMyData = onCall(async req => {
     if (eid) await bucket.file(`receipts/${eid}/${r.get('file')}`).delete({ ignoreNotFound: true });
     bw.delete(r.ref);
   }
+  // Foto de perfil (avatars/{uid}/...)
+  await bucket.deleteFiles({ prefix: `avatars/${uid}/` }).catch(e => console.warn('fotos', e));
   // @nick (handles) da pessoa
   const handles = await db.collection('handles').where('uid', '==', uid).get();
   for (const h of handles.docs) bw.delete(h.ref);

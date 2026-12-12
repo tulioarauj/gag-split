@@ -8,5 +8,5 @@ export { addMember, addGhost, leaveGroup, removeMember, createInvite, getInvite,
 export { deleteMyData } from './account.js';
 export { createRecurrence, cancelRecurrence, updateRecurrence, postRecurrences } from './recurrences.js';
 export { onCommentCreate, onFriendRequestCreate } from './social.js';
-export { onProfileUpdate } from './profiles.js';
+export { onProfileUpdate, adoptGooglePhoto } from './profiles.js';
 export { reconcileBalances } from './reconcile.js';
