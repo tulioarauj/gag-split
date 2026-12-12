@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query, where } from 'firebase/firestore';
 import {
-  CURRENCIES, GROUP_TYPES, groupView, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupType,
+  CURRENCIES, GROUP_TYPES, groupView, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { addGhost, addMember, callError, claimLink, createClaimInvite, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
@@ -113,11 +113,15 @@ export function GroupDetailPage() {
   const [sheet, setSheet] = useState<SheetKind>('');
   const [busy, setBusy] = useState(false);
   const uid = user!.uid;
-  const g = data.groups.find(x => x.id === gid) ?? data.pastGroups.find(x => x.id === gid);
+  const listed = data.groups.find(x => x.id === gid) ?? data.pastGroups.find(x => x.id === gid);
+  // Logo depois de entrar (convite, link de assumir lugar) a lista de squads pode ainda não ter recebido
+  // o squad novo: antes de dizer "não encontrado", lê o squad direto.
+  const direct = useLiveDoc<GroupDoc>(!listed && data.ready && gid ? doc(db, 'groups', gid) : null, 'gdoc:' + gid);
+  const g: Group | undefined = listed ?? direct.data ?? undefined;
   const bal = useLiveDoc<{ byCurrency: Balances }>(g ? doc(db, 'groupBalances', gid) : null, 'gb:' + gid);
   const exps = useLiveQuery<ExpenseDoc>(g ? query(collection(db, 'expenses'), where('groupId', '==', gid), orderBy('date', 'desc'), orderBy('createdAt', 'desc')) : null, 'ge:' + gid);
 
-  if (!data.ready) return <Spinner />;
+  if (!data.ready || (!g && direct.loading)) return <Spinner />;
   if (!g) return <EmptyState art={<Icon name="squad" size={44} />} title="Squad não encontrado.">Ele pode ter sido removido ou você não faz parte dele.</EmptyState>;
 
   const isMember = g.memberIds.includes(uid);
