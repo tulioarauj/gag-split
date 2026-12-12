@@ -130,7 +130,10 @@ export function GroupDetailPage() {
   const balances = bal.data?.byCurrency ?? {};
   // O que a tela mostra: simplificado ou não, como o squad estiver configurado
   const view = groupView(balances, g.simplify);
-  const photoOf = (id: string) => g.members[id]?.photo ?? '';
+  // Nome e foto guardados no squad são cópias que o servidor atualiza alguns segundos depois de uma troca no perfil.
+  // Os meus vêm direto do meu perfil, para a troca aparecer na hora para mim.
+  const mine = data.person(uid);
+  const photoOf = (id: string) => (id === uid ? mine.photo : g.members[id]?.photo ?? '');
   const anyDebt = Object.values(view).some(e => Object.keys(e.pairs).length);
   const name = (id: string) => (id === uid ? 'Você' : g.members[id]?.name ?? data.person(id).name);
   const list = exps.data as Expense[];
@@ -197,7 +200,8 @@ export function GroupDetailPage() {
       {tab === 'membros' ? (
         <div className="stack">
           <div className="card card--flush">
-            {Object.entries(g.members).filter(([, m]) => m.active).sort(([, a], [, b]) => a.name.localeCompare(b.name, 'pt-BR')).map(([id, m]) => (
+            {Object.entries(g.members).map(([id, m]) => [id, id === uid ? { ...m, name: mine.name, photo: mine.photo } : m] as const)
+              .filter(([, m]) => m.active).sort(([, a], [, b]) => a.name.localeCompare(b.name, 'pt-BR')).map(([id, m]) => (
               <div className="list-item" key={id}>
                 <Avatar name={m.name} photo={m.photo} />
                 <span className="list-item__label">{id === uid ? `${m.name} (você)` : m.name}
