@@ -8,6 +8,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Uma rodada normal leva uns 8 minutos; o padrão do GitHub seria 6 horas
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +30,7 @@ jobs:
       - name: Navegador dos testes de ponta a ponta
         run: npx playwright install --with-deps chromium
       - name: Ponta a ponta (Playwright + emuladores)
+        timeout-minutes: 10
         run: npm run test:e2e
       - name: Relatório do Playwright
         if: failure()
