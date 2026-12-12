@@ -62,6 +62,16 @@ describe('users/{uid}', () => {
     await assertSucceeds(setDoc(doc(db, 'users/ana'), userDoc('ana', { photo: 'https://firebasestorage.googleapis.com/v0/b/x/o/avatars%2Fana%2Fa.jpg?alt=media&token=t' })));
   });
 
+  it('a foto do Google só entra na criação; depois não volta por cima da escolhida', async () => {
+    const db = verified('ana'), G = 'https://lh3.googleusercontent.com/a/abc=s96-c', S = 'https://firebasestorage.googleapis.com/v0/b/x/o/avatars%2Fana%2Fa.jpg?alt=media&token=t';
+    await assertSucceeds(setDoc(doc(db, 'users/ana'), userDoc('ana', { photo: G })));
+    await assertSucceeds(updateDoc(doc(db, 'users/ana'), { name: 'Ana Maria', updatedAt: serverTimestamp() })); // mantém a do Google
+    await assertSucceeds(updateDoc(doc(db, 'users/ana'), { photo: S, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, 'users/ana'), { photo: G, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, 'users/ana'), { photo: G.replace('lh3.googleusercontent', 'LH3.GoogleUserContent'), updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db, 'users/ana'), { photo: '', updatedAt: serverTimestamp() }));
+  });
+
   it('valida a chave Pix e não deixa mudar a data de criação', async () => {
     const db = verified('ana');
     await assertFails(setDoc(doc(db, 'users/ana'), userDoc('ana', { pix: { type: 'boleto', key: '1' } })));
@@ -85,6 +95,15 @@ describe('profiles/{uid}', () => {
     await setDoc(doc(ana, 'handles/ana'), { uid: 'ana' });
     await assertFails(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', email: 'ana@ex.com' })));
     await assertFails(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', emailHash: 'curto' })));
+  });
+
+  it('perfil: a foto do Google não volta por cima da escolhida', async () => {
+    const ana = verified('ana'), G = 'https://lh3.googleusercontent.com/a/abc=s96-c', S = 'https://firebasestorage.googleapis.com/v0/b/x/o/avatars%2Fana%2Fa.jpg?alt=media&token=t';
+    await setDoc(doc(ana, 'handles/ana'), { uid: 'ana' });
+    await assertSucceeds(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', photo: G })));
+    await assertSucceeds(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', photo: G, name: 'Ana Maria' })));
+    await assertSucceeds(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', photo: S })));
+    await assertFails(setDoc(doc(ana, 'profiles/ana'), profile({ nick: 'ana', photo: G })));
   });
 
   it('@nick é obrigatório no perfil', async () => {

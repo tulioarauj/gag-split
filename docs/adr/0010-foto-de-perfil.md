@@ -29,3 +29,6 @@ fotos até a CSP liberar o `googleusercontent.com` (ADR 0009). Quem criou conta 
 ## Consequências
 - As fotos não expiram e não dependem mais do Google.
 - O app não acompanha mais a foto do Google: quem trocar lá precisa trocar aqui também.
+- Versões do app anteriores a esta decisão copiavam a foto do Google por cima da escolhida a cada abertura; o servidor então
+  copiava essa foto para o Storage e apagava a escolhida. Por isso as regras recusam trocar a foto de `users` e `profiles`
+  por uma do Google depois da criação da conta (`photoKept`); o servidor (`adoptGooglePhoto`) não passa pelas regras.
