@@ -58,6 +58,8 @@ describe('users/{uid}', () => {
     await assertFails(setDoc(doc(db, 'users/ana'), userDoc('ana', { prefs: { currency: 'reais', locale: 'pt-BR', reducedMotion: false, sharedDevice: false } })));
     await assertFails(setDoc(doc(db, 'users/ana'), userDoc('ana', { name: 'x'.repeat(61) })));
     await assertFails(setDoc(doc(db, 'users/ana'), userDoc('ana', { photo: 'javascript:alert(1)' })));
+    await assertFails(setDoc(doc(db, 'users/ana'), userDoc('ana', { photo: 'http://exemplo.com/a.jpg' })));
+    await assertSucceeds(setDoc(doc(db, 'users/ana'), userDoc('ana', { photo: 'https://firebasestorage.googleapis.com/v0/b/x/o/avatars%2Fana%2Fa.jpg?alt=media&token=t' })));
   });
 
   it('valida a chave Pix e não deixa mudar a data de criação', async () => {

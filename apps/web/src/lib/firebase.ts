@@ -21,7 +21,7 @@ const config: FirebaseOptions = hasConfig
       messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
       appId: env.VITE_FIREBASE_APP_ID,
     }
-  : { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-gagsplit', appId: 'demo-app' };
+  : { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-gagsplit', storageBucket: 'demo-gagsplit.appspot.com', appId: 'demo-app' };
 
 export const app = initializeApp(config);
 export const auth = getAuth(app);

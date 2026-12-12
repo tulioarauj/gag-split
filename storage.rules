@@ -1,4 +1,6 @@
 rules_version = '2';
+// Fotos de perfil: avatars/{uid}/{arquivo}. Só a própria pessoa envia e apaga. O app mostra a foto pelo link com
+// token (como era o link da foto do Google); aqui a leitura direta fica para quem está logado.
 // Comprovantes: receipts/{despesa}/{arquivo}. Só quem vê a despesa envia e abre; cada pessoa apaga só os que enviou.
 // O acesso é sempre conferido aqui (o app baixa com o login, sem link público).
 service firebase.storage {
@@ -9,6 +11,14 @@ service firebase.storage {
       let g = d.groupId != null ? firestore.get(/databases/(default)/documents/groups/$(d.groupId)).data : null;
       return signedIn() && (request.auth.uid in d.involved
         || (g != null && (request.auth.uid in g.memberIds || request.auth.uid in g.pastIds)));
+    }
+    match /avatars/{uid}/{file} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && file.matches('^[A-Za-z0-9]{20}[.](jpg|png|webp)$')
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('^image/(jpeg|png|webp)$');
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
     match /receipts/{eid}/{file} {
       allow get: if canReadExpense(eid);

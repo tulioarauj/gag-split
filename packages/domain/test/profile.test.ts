@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, cleanPrefs, formatPixKey, normalizePixKey } from '../src/profile';
+import { avatarPath, cleanName, cleanPhoto, cleanPrefs, formatPixKey, googlePhotoLarge, isGooglePhoto, normalizePixKey } from '../src/profile';
 import { dayKeyOf, formatDay, isDayKey, parseDay } from '../src/dates';
 
 describe('chave Pix', () => {
@@ -49,5 +49,32 @@ describe('datas', () => {
   it('usa o dia de São Paulo', () => {
     // 02:00 UTC de 11/12 ainda é 23:00 de 10/12 em São Paulo
     expect(dayKeyOf(Date.UTC(2026, 11, 11, 2, 0))).toBe('2026-12-10');
+  });
+});
+
+describe('foto de perfil', () => {
+  it('aceita https (e o emulador do Storage) e recusa o resto', () => {
+    expect(cleanPhoto('https://firebasestorage.googleapis.com/v0/b/x/o/a?alt=media')).toBe('https://firebasestorage.googleapis.com/v0/b/x/o/a?alt=media');
+    expect(cleanPhoto('http://127.0.0.1:9199/v0/b/x/o/a')).toBe('http://127.0.0.1:9199/v0/b/x/o/a');
+    expect(cleanPhoto('http://exemplo.com/a.jpg')).toBe('');
+    expect(cleanPhoto('javascript:alert(1)')).toBe('');
+    expect(cleanPhoto('https://x.com/"onerror=1')).toBe('');
+    expect(cleanPhoto(42)).toBe('');
+  });
+  it('reconhece a foto do Google e pede a versão maior', () => {
+    const g = 'https://lh3.googleusercontent.com/a/ACg8ocK=s96-c';
+    expect(isGooglePhoto(g)).toBe(true);
+    expect(isGooglePhoto('https://googleusercontent.com.mal.com/a')).toBe(false);
+    expect(isGooglePhoto('https://firebasestorage.googleapis.com/v0/b/x/o/a')).toBe(false);
+    expect(googlePhotoLarge(g)).toBe('https://lh3.googleusercontent.com/a/ACg8ocK=s512-c');
+    expect(googlePhotoLarge('https://lh3.googleusercontent.com/a/ACg8ocK')).toBe('https://lh3.googleusercontent.com/a/ACg8ocK');
+  });
+  it('acha o arquivo da foto só quando é da própria pessoa', () => {
+    const url = (p: string) => `https://firebasestorage.googleapis.com/v0/b/gag-split.firebasestorage.app/o/${encodeURIComponent(p)}?alt=media&token=t`;
+    expect(avatarPath(url('avatars/ana/AbCdEfGhIjKlMnOpQrSt.jpg'), 'ana')).toBe('avatars/ana/AbCdEfGhIjKlMnOpQrSt.jpg');
+    expect(avatarPath(url('avatars/bia/AbCdEfGhIjKlMnOpQrSt.jpg'), 'ana')).toBeNull();
+    expect(avatarPath(url('avatars/ana/../bia/AbCdEfGhIjKlMnOpQrSt.jpg'), 'ana')).toBeNull();
+    expect(avatarPath(url('receipts/e1/AbCdEfGhIjKlMnOpQrSt.jpg'), 'ana')).toBeNull();
+    expect(avatarPath('https://lh3.googleusercontent.com/a/x=s96-c', 'ana')).toBeNull();
   });
 });

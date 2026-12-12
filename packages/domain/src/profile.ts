@@ -137,3 +137,28 @@ export function searchKeys(name: string, nick?: string | null): string[] {
 
 /** O que a pessoa digitou na busca, no formato das chaves (sem acento, minúsculo, sem @ e espaços). */
 export const searchTerm = (q: string) => plain(q).replace(/^@/, '').replace(/[^a-z0-9]/g, '').slice(0, NICK_MAX);
+
+// ---------- Foto de perfil ----------
+// A foto fica no Storage do app (avatars/{uid}/...). Quem entra pelo Google ganha uma cópia da foto do Google
+// no primeiro acesso; depois disso, trocar a foto é sempre pelo perfil (docs/adr/0010-foto-de-perfil.md).
+export const PHOTO_MAX = 2000;
+// https sempre; o emulador do Storage (testes) serve por http://127.0.0.1:9199
+const PHOTO_RE = /^(?:https:\/\/|http:\/\/127\.0\.0\.1:9199\/)[^"'<>\s]+$/;
+export const cleanPhoto = (p: unknown): string => (typeof p === 'string' && p.length <= PHOTO_MAX && PHOTO_RE.test(p) ? p : '');
+
+/** Foto que ainda aponta para o Google: o servidor copia para o Storage. */
+export const isGooglePhoto = (p: unknown): p is string =>
+  typeof p === 'string' && /^https:\/\/(?:[a-z0-9-]+\.)*googleusercontent\.com\//i.test(p);
+
+/** A foto do Google vem com 96 px; pede 512 px, quadrada. */
+export const googlePhotoLarge = (p: string): string => (/=s\d+(?:-c)?$/.test(p) ? p.replace(/=s\d+(?:-c)?$/, '=s512-c') : p);
+
+/** Caminho no Storage de uma foto enviada pela própria pessoa (para apagar a antiga), ou null. */
+export function avatarPath(photo: string, uid: string): string | null {
+  const m = /\/o\/([^?#]+)/.exec(photo);
+  if (!m) return null;
+  let path: string;
+  try { path = decodeURIComponent(m[1]); } catch { return null; }
+  const rest = path.slice(`avatars/${uid}/`.length);
+  return path.startsWith(`avatars/${uid}/`) && /^[A-Za-z0-9]{20}\.(?:jpg|png|webp)$/.test(rest) ? path : null;
+}

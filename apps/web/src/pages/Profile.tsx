@@ -1,5 +1,5 @@
 // Perfil: dados, @nick, busca por nome, chave Pix, preferências, segurança, seus dados (LGPD) e sair.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CURRENCIES, DELETED_NAME, formatPixKey, NICK_MAX, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
 import { useSession } from '../state/session';
 import {
@@ -13,8 +13,9 @@ import { useToast } from '../components/Toasts';
 import { VERSION } from '../version';
 import { callError } from '../lib/groups';
 import { disablePush, enablePush, pushAvailability, pushDeviceId } from '../lib/push';
+import { removeAvatar, uploadAvatar } from '../lib/avatar';
 
-type SheetKind = '' | 'name' | 'nick' | 'pix' | 'password' | 'delete';
+type SheetKind = '' | 'photo' | 'name' | 'nick' | 'pix' | 'password' | 'delete';
 const errCode = (e: unknown) => (e as { code?: string }).code;
 
 const CURRENCY_NAMES: Record<string, string> = {
@@ -42,7 +43,10 @@ export function ProfilePage() {
   return (
     <div>
       <header className="profile-head">
-        <Avatar name={data.name} photo={data.photo} size="lg" />
+        <button type="button" className="avatar-edit" onClick={() => setSheet('photo')} aria-label="Trocar foto">
+          <Avatar name={data.name} photo={data.photo} size="lg" />
+          <span className="avatar-edit__badge" aria-hidden="true"><Icon name="camera" size={16} /></span>
+        </button>
         <div>
           <h1>{data.name}</h1>
           {pub?.nick ? <p className="ink-2">@{pub.nick}</p> : null}
@@ -52,6 +56,11 @@ export function ProfilePage() {
 
       <h2 className="section-title">Seus dados</h2>
       <div className="card card--flush">
+        <button className="list-item" onClick={() => setSheet('photo')}>
+          <Icon name="camera" />
+          <span className="list-item__label">Foto<small>{data.photo ? 'Toque para trocar' : 'Nenhuma: aparecem suas iniciais'}</small></span>
+          <Icon name="chevron" className="list-item__chev" />
+        </button>
         <button className="list-item" onClick={() => setSheet('name')}>
           <Icon name="user" />
           <span className="list-item__label">Nome<small>{data.name}</small></span>
@@ -157,12 +166,54 @@ export function ProfilePage() {
         <p className="center muted" style={{ fontSize: 12 }}>GagSplit v{VERSION} · Dívida paga. Diva plena. ✨</p>
       </div>
 
+      {sheet === 'photo' ? <PhotoSheet onClose={close} /> : null}
       {sheet === 'name' ? <NameSheet onClose={close} /> : null}
       {sheet === 'nick' ? <NickSheet current={pub?.nick ?? ''} onClose={() => { close(); loadPub(); }} /> : null}
       {sheet === 'pix' ? <PixSheet onClose={close} /> : null}
       {sheet === 'password' ? <PasswordSheet onClose={close} /> : null}
       {sheet === 'delete' ? <DeleteSheet onClose={close} /> : null}
     </div>
+  );
+}
+
+function PhotoSheet({ onClose }: { onClose: () => void }) {
+  const { user, data } = useSession();
+  const toast = useToast();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<'' | 'up' | 'rm'>('');
+  const [err, setErr] = useState('');
+  if (!user || !data) return null;
+  async function pick(files: FileList | null) {
+    const f = files?.[0];
+    if (input.current) input.current.value = '';
+    if (!f || !user || !data) return;
+    setBusy('up'); setErr('');
+    try {
+      const bad = await uploadAvatar(user, data, f);
+      if (bad) { setErr(bad); return; }
+      toast('Foto atualizada.', 'success');
+      onClose();
+    } catch (e) { console.error(e); setErr('Não foi possível enviar. Verifique a conexão.'); } finally { setBusy(''); }
+  }
+  async function remove() {
+    if (!user || !data) return;
+    setBusy('rm'); setErr('');
+    try { await removeAvatar(user, data); toast('Foto removida.', 'success'); onClose(); }
+    catch (e) { console.error(e); setErr('Não foi possível remover. Verifique a conexão.'); } finally { setBusy(''); }
+  }
+  return (
+    <Sheet title="Sua foto" onClose={onClose}>
+      <div className="stack">
+        <div className="profile-head"><Avatar name={data.name} photo={data.photo} size="lg" /></div>
+        <p className="ink-2">Aparece para suas amizades e nos seus squads.</p>
+        <input ref={input} type="file" accept="image/*" hidden aria-label="Escolher foto" onChange={e => void pick(e.target.files)} />
+        <Button variant="primary" busy={busy === 'up'} disabled={!!busy} onClick={() => input.current?.click()}>
+          <Icon name="camera" size={18} /> {data.photo ? 'Trocar foto' : 'Escolher foto'}
+        </Button>
+        {data.photo ? <Button busy={busy === 'rm'} disabled={!!busy} onClick={() => void remove()}>Remover foto</Button> : null}
+        {err ? <p className="field__error" role="alert">{err}</p> : null}
+      </div>
+    </Sheet>
   );
 }
 

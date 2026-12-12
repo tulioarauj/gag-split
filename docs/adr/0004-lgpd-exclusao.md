@@ -11,6 +11,7 @@
 - O app confirma a identidade de novo e chama a função `deleteMyData`, que só aceita login de menos de 5 minutos.
   Ela apaga as duas pontas de cada amizade, os pedidos de amizade, os convites criados pela pessoa, `users/{uid}`
   (com subcoleções) e `profiles/{uid}`. Em seguida o app apaga o login.
+- A foto de perfil (`avatars/{uid}/` no Storage, ADR 0010) é apagada.
 - Nos squads (atuais e antigos), a entrada da pessoa vira `{ name: "Conta excluída", photo: "", active: false }` e o
   uid sai de `memberIds`/`pastIds`. Se ela era a última admin, a próxima pessoa com conta vira admin; se não sobra
   ninguém com conta, o squad é encerrado.

@@ -2,12 +2,10 @@
 // Baixa sempre com o login (getBlob), sem link público. Precisa de internet.
 import type { User } from 'firebase/auth';
 import { collection, deleteDoc, doc, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
-import { connectStorageEmulator, deleteObject, getBlob, getStorage, ref, uploadBytes } from 'firebase/storage';
-import { app, db, usingEmulators } from './firebase';
-
-// O Storage só é carregado por quem abre uma despesa (este módulo vem junto com a tela da despesa)
-const storage = getStorage(app);
-if (usingEmulators) connectStorageEmulator(storage, '127.0.0.1', 9199);
+import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage';
+import { db } from './firebase';
+// O Storage só é carregado por quem abre uma despesa ou o perfil (estes módulos vêm junto com as telas)
+import { newFileId, storage } from './storage';
 
 export interface Receipt { id: string; by: string; file: string; name: string; type: string; size: number }
 
@@ -17,12 +15,6 @@ const MAX_SIDE = 1600;
 
 export const receiptsQuery = (eid: string) => query(collection(db, 'expenses', eid, 'receipts'), orderBy('at'));
 const path = (eid: string, file: string) => `receipts/${eid}/${file}`;
-
-function newId(): string {
-  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const r = crypto.getRandomValues(new Uint8Array(20));
-  return Array.from(r, x => abc[x % abc.length]).join('');
-}
 
 /** Foto: reduz para no máximo 1600 px e JPEG (também tira dados de localização da câmera). */
 async function shrink(f: File): Promise<Blob> {
@@ -45,7 +37,7 @@ export async function addReceipt(u: User, eid: string, f: File): Promise<string 
     try { blob = await shrink(f); } catch { return 'Não deu para abrir essa imagem. Tente uma foto em JPG ou PNG.'; }
   }
   if (blob.size > MAX_BYTES) return 'Arquivo grande demais (máximo 10 MB).';
-  const id = newId(), file = `${id}.${isPdf ? 'pdf' : 'jpg'}`, type = isPdf ? 'application/pdf' : 'image/jpeg';
+  const id = newFileId(), file = `${id}.${isPdf ? 'pdf' : 'jpg'}`, type = isPdf ? 'application/pdf' : 'image/jpeg';
   await uploadBytes(ref(storage, path(eid, file)), blob, { contentType: type, customMetadata: { by: u.uid } });
   await setDoc(doc(db, 'expenses', eid, 'receipts', id), {
     by: u.uid, file, name: (f.name || 'comprovante').slice(0, 100), type, size: blob.size, at: serverTimestamp(),

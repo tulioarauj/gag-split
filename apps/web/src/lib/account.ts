@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
-  cleanName, cleanNick, cleanPrefs, NICK_MAX, normalizePixKey, searchKeys, suggestNick, type PixKeyType, type Preferences,
+  cleanName, cleanNick, cleanPhoto, cleanPrefs, isGooglePhoto, NICK_MAX, normalizePixKey, searchKeys, suggestNick, type PixKeyType, type Preferences,
 } from '@gagsplit/domain';
 import { auth, db, functions, setSharedDevice, wipeLocalData } from './firebase';
 import { isCancel } from './authCopy';
@@ -37,8 +37,6 @@ const isGoogle = (u: User) => u.providerData.some(p => p.providerId === 'google.
 const hasPassword = (u: User) => u.providerData.some(p => p.providerId === 'password');
 export const accountKind = (u: User) => ({ google: isGoogle(u), password: hasPassword(u) });
 
-// Foto só de https (a do Google); o resto vira ''
-const safePhoto = (u?: string | null) => (u && /^https:\/\/[^"'<>\s]+$/.test(u) && u.length <= 2000 ? u : '');
 
 export async function sha256Hex(s: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -109,7 +107,7 @@ export async function ensureUserDocs(u: User): Promise<void> {
   try { exists = (await getDoc(ref)).exists(); } catch (e) { console.warn(e); return; }
   if (exists) return;
   const name = cleanName(u.displayName) || cleanName(u.email?.split('@')[0]) || 'Diva';
-  const photo = safePhoto(u.photoURL);
+  const photo = cleanPhoto(u.photoURL);
   const b = writeBatch(db);
   b.set(ref, {
     name, email: u.email ?? '', photo, prefs: cleanPrefs(null), pix: null,
@@ -160,17 +158,22 @@ export async function ensureNick(u: User, data: UserDoc): Promise<void> {
 }
 
 /**
- * A foto vem do Google e o endereço muda (ou para de funcionar) quando a pessoa troca a foto lá.
- * A cada acesso, pega a foto atual do provedor; o servidor (onProfileUpdate) leva a troca para squads e amizades.
+ * Quem entrou pelo Google chega com a foto de lá. Enquanto a foto for do Google, o servidor guarda uma cópia
+ * no Storage e passa a usar a cópia (que não expira); depois disso a foto só muda pelo perfil.
+ * O servidor (onProfileUpdate) leva a foto nova para squads e amizades.
  */
-export async function syncProviderPhoto(u: User, data: UserDoc): Promise<void> {
-  const fresh = safePhoto(u.providerData.find(p => p.providerId === 'google.com')?.photoURL ?? null);
-  if (!fresh || fresh === data.photo) return;
+export async function adoptProviderPhoto(data: UserDoc): Promise<void> {
+  if (!isGooglePhoto(data.photo)) return;
+  await httpsCallable(functions, 'adoptGooglePhoto')();
+}
+
+/** Foto nova (ou '' para ficar sem): documento privado e perfil público, juntos. */
+export async function savePhoto(u: User, current: UserDoc, photo: string): Promise<void> {
   const cur = await readProfile(u.uid);
-  if (!cur?.nick) return; // sem @nick o perfil não passa nas regras; o ensureNick resolve e tenta de novo depois
   const b = writeBatch(db);
-  b.update(doc(db, 'users', u.uid), { photo: fresh, updatedAt: serverTimestamp() });
-  await putProfile(b, u.uid, { name: data.name, photo: fresh, email: data.email, nick: cur.nick, searchable: cur.searchable ?? true });
+  b.update(doc(db, 'users', u.uid), { photo, updatedAt: serverTimestamp() });
+  const nick = await nickFor(b, u.uid, cur, current.name);
+  await putProfile(b, u.uid, { name: current.name, photo, email: current.email, nick, searchable: cur?.searchable ?? true });
   await b.commit();
 }
 

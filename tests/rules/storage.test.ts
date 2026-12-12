@@ -71,3 +71,25 @@ describe('comprovantes no Storage', () => {
     await assertSucceeds(deleteObject(ref(st('bia'), `receipts/e1/${FILE}.jpg`)));
   });
 });
+
+describe('fotos de perfil no Storage', () => {
+  it('só a própria pessoa envia, com nome, tipo e tamanho certos', async () => {
+    await assertSucceeds(put('ana', `avatars/ana/${FILE}.jpg`));
+    await assertSucceeds(put('ana', `avatars/ana/${FILE}.webp`, { type: 'image/webp' }));
+    await assertFails(put('bia', `avatars/ana/${FILE}.jpg`));                                // na pasta de outra pessoa
+    await assertFails(uploadBytes(ref(st('ana', false), `avatars/ana/${FILE}.jpg`), jpg, { contentType: 'image/jpeg' }));
+    await assertFails(put('ana', `avatars/ana/foto.jpg`));                                     // nome fora do padrão
+    await assertFails(put('ana', `avatars/ana/${FILE}.jpg`, { type: 'image/svg+xml' }));      // SVG pode ter script
+    await assertFails(put('ana', `avatars/ana/${FILE}.jpg`, { data: new Uint8Array(2 * 1024 * 1024 + 1) }));
+  });
+
+  it('quem está logado vê; só a dona apaga', async () => {
+    await env.withSecurityRulesDisabled(async c => {
+      await uploadBytes(ref(c.storage(), `avatars/ana/${FILE}.jpg`), jpg, { contentType: 'image/jpeg' });
+    });
+    await assertSucceeds(getBytes(ref(st('bia'), `avatars/ana/${FILE}.jpg`)));
+    await assertFails(getBytes(ref(env.unauthenticatedContext().storage(), `avatars/ana/${FILE}.jpg`)));
+    await assertFails(deleteObject(ref(st('bia'), `avatars/ana/${FILE}.jpg`)));
+    await assertSucceeds(deleteObject(ref(st('ana'), `avatars/ana/${FILE}.jpg`)));
+  });
+});
