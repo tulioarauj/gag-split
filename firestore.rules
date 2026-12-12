@@ -14,6 +14,13 @@ service cloud.firestore {
         && (d.photo == '' || d.photo.matches('^(https://|http://127[.]0[.]0[.]1:9199/)[^"\'<> ]*$')));
     }
 
+    // Depois de criada a conta, a foto não volta a ser a do Google. Versões antigas do app (antes da 0010) ainda
+    // copiam a foto do Google por cima da escolhida; o servidor então copiava essa para o Storage e apagava a escolhida.
+    function photoKept(d) {
+      return !('photo' in d) || d.photo == resource.data.get('photo', '')
+        || !d.photo.matches('(?i)^https://([a-z0-9-]+[.])*googleusercontent[.]com/.*');
+    }
+
     function prefsOk(p) {
       return p is map
         && p.keys().hasOnly(['currency', 'locale', 'reducedMotion', 'sharedDevice'])
@@ -43,7 +50,7 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isOwner(uid);
       allow create: if isOwner(uid) && userOk(request.resource.data) && request.resource.data.createdAt == request.time;
-      allow update: if isOwner(uid) && userOk(request.resource.data)
+      allow update: if isOwner(uid) && userOk(request.resource.data) && photoKept(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isOwner(uid);
     }
@@ -68,7 +75,8 @@ service cloud.firestore {
       // Busca exata por e-mail (where emailHash == hash, limit 1) ou por nome/@nick só de quem aceita aparecer
       // (where searchable == true, searchKeys array-contains termo, até 10). Nome e foto já são visíveis a quem está logado.
       allow list: if signedIn() && (request.query.limit == 1 || (request.query.limit <= 10 && resource.data.searchable == true));
-      allow create, update: if isOwner(uid) && profileOk(request.resource.data);
+      allow create: if isOwner(uid) && profileOk(request.resource.data);
+      allow update: if isOwner(uid) && profileOk(request.resource.data) && photoKept(request.resource.data);
       allow delete: if isOwner(uid);
     }
 
