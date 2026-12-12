@@ -14,8 +14,10 @@ fotos até a CSP liberar o `googleusercontent.com` (ADR 0009). Quem criou conta 
   10 s e 2 MB, guarda uma cópia e troca o link. A troca é feita numa transação, só se a foto não mudou nesse meio-tempo.
   Se a foto do Google não abre mais, a pessoa fica sem foto, para o app não tentar de novo a cada acesso. Contas
   antigas são migradas assim no próximo acesso.
-- Daí em diante a foto **só muda pelo perfil** ("Sua foto"): o app recorta quadrada, reduz para 512 px em JPEG,
-  o que também tira os dados de localização da câmera, envia e apaga o arquivo anterior. Trocar a foto no Google
+- Daí em diante a foto **só muda pelo perfil** ("Sua foto"). Depois de escolher a imagem, a pessoa a ajusta num
+  círculo (`lib/cropper.ts`): arrasta, dá zoom (controle, pinça, roda do mouse ou teclado) e só a parte dentro do
+  círculo é salva, em JPEG quadrado de até 512 px. Isso também tira os dados de localização da câmera. O app envia
+  e apaga o arquivo anterior. Trocar a foto no Google
   não muda nada no app.
 - Squads e amizades guardam cópias de nome e foto. O gatilho `onProfileUpdate` as atualiza.
 - **Regras do Storage:** só a própria pessoa envia e apaga, e só imagem JPEG, PNG ou WebP de até 2 MB. SVG fica de

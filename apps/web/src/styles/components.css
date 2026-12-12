@@ -180,3 +180,18 @@ a.banner { color: var(--ink); text-decoration: none; }
 /* ---------- Logo ---------- */
 .wordmark { font: var(--fw-black) var(--fs-xl)/1 var(--font-display); letter-spacing: -0.04em; }
 .wordmark b { background: var(--grad-brand); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: inherit; }
+
+/* ---------- Ajustar foto (lib/cropper.ts) ---------- */
+.crop { position: fixed; inset: 0; z-index: calc(var(--z-sheet) + 20); background: rgba(0, 0, 0, .8); display: grid; place-items: center; padding: var(--s-4); animation: fade var(--t-med) var(--ease); }
+.crop__box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-5); width: min(100%, 400px); box-shadow: var(--shadow-pop); }
+.crop__title { margin: 0 0 var(--s-1); font: var(--fw-bold) var(--fs-xl) / 1.2 var(--font-display); }
+.crop__hint { margin: 0 0 var(--s-4); color: var(--ink-2); font-size: var(--fs-sm); }
+.crop__frame { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: var(--r-lg); background: #000; touch-action: none; cursor: grab; user-select: none; }
+.crop__frame:active { cursor: grabbing; }
+.crop__frame:focus-visible { box-shadow: var(--focus); }
+.crop__frame img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.crop__ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .6); outline: 2px solid rgba(255, 255, 255, .9); outline-offset: -2px; pointer-events: none; }
+.crop__zoom { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-4) 0 var(--s-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.crop__zoom input { flex: 1; accent-color: var(--magenta); }
+.crop__actions { display: flex; gap: var(--s-2); margin-top: var(--s-4); }
+.crop__actions .btn { flex: 1; }

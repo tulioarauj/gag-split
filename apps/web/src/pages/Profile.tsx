@@ -14,6 +14,7 @@ import { VERSION } from '../version';
 import { callError } from '../lib/groups';
 import { disablePush, enablePush, pushAvailability, pushDeviceId } from '../lib/push';
 import { removeAvatar, uploadAvatar } from '../lib/avatar';
+import { openCropper } from '../lib/cropper';
 
 type SheetKind = '' | 'photo' | 'name' | 'nick' | 'pix' | 'password' | 'delete';
 const errCode = (e: unknown) => (e as { code?: string }).code;
@@ -187,10 +188,16 @@ function PhotoSheet({ onClose }: { onClose: () => void }) {
     const f = files?.[0];
     if (input.current) input.current.value = '';
     if (!f || !user || !data) return;
-    setBusy('up'); setErr('');
+    if (!f.type.startsWith('image/')) { setErr('Escolha uma imagem.'); return; }
+    if (!navigator.onLine) { setErr('Para trocar a foto, precisa de internet.'); return; }
+    setErr('');
+    // Ajustar: a pessoa posiciona e dá zoom na foto dentro do círculo
+    let cut: Blob | null;
+    try { cut = await openCropper(f); } catch { setErr('Não deu para abrir essa imagem. Tente uma foto em JPG ou PNG.'); return; }
+    if (!cut) return;
+    setBusy('up');
     try {
-      const bad = await uploadAvatar(user, data, f);
-      if (bad) { setErr(bad); return; }
+      await uploadAvatar(user, data, cut);
       toast('Foto atualizada.', 'success');
       onClose();
     } catch (e) { console.error(e); setErr('Não foi possível enviar. Verifique a conexão.'); } finally { setBusy(''); }

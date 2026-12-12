@@ -59,4 +59,14 @@ test('telas principais logado', async ({ page }) => {
     await expect(page.locator('.spinner')).toHaveCount(0);
     await scan(page, path);
   }
+
+  // Ajustar foto: diálogo próprio, por cima da folha "Sua foto"
+  await page.goto('/perfil');
+  await page.getByRole('button', { name: 'Trocar foto' }).first().click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'eu.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'),
+  });
+  await expect(page.getByRole('dialog', { name: 'Ajustar foto' })).toBeVisible();
+  await scan(page, 'ajustar foto');
 });
