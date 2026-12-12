@@ -15,7 +15,17 @@ test('foto de perfil: envia pelo perfil, aparece no Início e dá para remover',
   await page.goto('/perfil');
   await page.getByRole('button', { name: 'Trocar foto' }).click();
   await expect(page.getByRole('dialog', { name: 'Sua foto' })).toBeVisible();
-  await page.locator('input[type="file"]').setInputFiles({ name: 'eu.png', mimeType: 'image/png', buffer: PNG });
+  // Escolher abre o ajuste no círculo; Esc cancela só o ajuste (a folha "Sua foto" continua aberta)
+  const pick = () => page.locator('input[type="file"]').setInputFiles({ name: 'eu.png', mimeType: 'image/png', buffer: PNG });
+  await pick();
+  const crop = page.getByRole('dialog', { name: 'Ajustar foto' });
+  await expect(crop).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(crop).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Sua foto' })).toBeVisible();
+  await pick();
+  await crop.getByLabel('Zoom', { exact: true }).fill('2');
+  await crop.getByRole('button', { name: 'Usar foto' }).click();
   await expect(page.getByText('Foto atualizada.')).toBeVisible();
   const img = page.locator('.profile-head .avatar img');
   await expect(img).toHaveAttribute('src', /\/o\/avatars%2F/);
