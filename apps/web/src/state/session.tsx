@@ -19,6 +19,23 @@ interface Session {
 
 const Ctx = createContext<Session | null>(null);
 
+/**
+ * Status da sessão. "Confirmado" no usuário não basta: as regras olham o token. Se a pessoa confirmou o e-mail e
+ * o app fechou (ou recarregou) antes de renovar o token, o usuário volta marcado como confirmado com um token
+ * antigo, e o servidor recusa tudo. Nesse caso o token é renovado antes de liberar as telas.
+ */
+async function statusFor(u: User | null): Promise<SessionStatus> {
+  if (!u) return 'signedOut';
+  if (!u.emailVerified) return 'unverified';
+  try {
+    const t = await u.getIdTokenResult();
+    if (t.claims.email_verified !== true) await u.getIdToken(true);
+  } catch (e) {
+    console.warn('token', e); // sem internet: segue; as leituras tentam de novo quando a conexão voltar
+  }
+  return 'ready';
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<SessionStatus>('loading');
@@ -27,10 +44,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void finishRedirect();
+    let seq = 0;
     return onAuthStateChanged(auth, u => {
-      setUser(u);
+      const mine = ++seq;
       setData(null);
-      setStatus(!u ? 'signedOut' : u.emailVerified ? 'ready' : 'unverified');
+      void statusFor(u).then(st => { if (mine !== seq) return; setUser(u); setStatus(st); });
     });
   }, []);
 
@@ -61,9 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     status, user, data, prefs,
     refresh: () => {
       const u = auth.currentUser;
-      setUser(u);
-      setStatus(!u ? 'signedOut' : u.emailVerified ? 'ready' : 'unverified');
-      setTick(t => t + 1);
+      void statusFor(u).then(st => { setUser(u); setStatus(st); setTick(t => t + 1); });
     },
   }), [status, user, data, prefs]);
 

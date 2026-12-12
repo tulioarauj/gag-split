@@ -25,6 +25,10 @@ conferia se os saldos gravados aos poucos continuavam batendo com o que cada des
 - **Cabeçalhos de segurança**: CSP restritiva (scripts só do próprio site e do login do Google, conexões só com o
   Firebase, nada de `object`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`. Imagens de qualquer `https:`,
   porque as fotos vêm do Google e os comprovantes do Storage. O HSTS já vem do Firebase Hosting.
+  O `connect-src` também libera `*.googleusercontent.com`: no app instalado, quem baixa as fotos é o service
+  worker (cache "fotos"), e o `fetch` dele segue o `connect-src`, não o `img-src`. Sem isso, as fotos sumiam no
+  celular. Os testes de ponta a ponta rodam sem service worker e não pegam esse caso. Ao mudar a CSP, o
+  `sw.js` também precisa mudar (o navegador só troca o service worker quando o arquivo dele muda).
 - **Foto e nome copiados**: nome e foto ficam copiados nos squads e nas listas de amizade (o app não pode escrever
   no que é dos outros). `onProfileUpdate` leva as trocas do perfil público para essas cópias. A cada acesso, o app
   pega a foto atual do Google, porque o endereço antigo para de funcionar quando a pessoa troca a foto lá. Se uma

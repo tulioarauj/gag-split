@@ -46,7 +46,9 @@ export default defineConfig({
         runtimeCaching: [{
           urlPattern: ({ url }) => url.hostname.endsWith('googleusercontent.com'),
           handler: 'CacheFirst',
-          options: { cacheName: 'fotos', expiration: { maxEntries: 80, maxAgeSeconds: 14 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
+          // v2: o service worker só atualiza quando este arquivo muda; o nome novo força a troca (a CSP nova
+          // libera o googleusercontent.com para o SW baixar as fotos).
+          options: { cacheName: 'fotos-v2', expiration: { maxEntries: 80, maxAgeSeconds: 14 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
         }],
       },
     }),
