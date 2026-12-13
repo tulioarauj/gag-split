@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocate, formatMoney, minorUnits, parseAmount, splitEqually, toInputValue } from '../src/money';
+import { allocate, digitsToMinor, formatMoney, maskAmount, minorUnits, parseAmount, splitEqually, toInputValue } from '../src/money';
 
 describe('parseAmount', () => {
   it('lê o formato brasileiro', () => {
@@ -82,5 +82,29 @@ describe('allocate (maior resto)', () => {
     expect(() => allocate(100, [0, 0])).toThrow();
     expect(() => allocate(100, [1.5])).toThrow();
     expect(() => allocate(1.5, [1])).toThrow();
+  });
+});
+
+describe('campo estilo maquininha', () => {
+  it('os dígitos entram pela direita, já com os centavos', () => {
+    expect(digitsToMinor('1')).toBe(1);
+    expect(digitsToMinor('100000')).toBe(100000);
+    expect(maskAmount(100000)).toBe('1.000,00');
+    expect(maskAmount(7)).toBe('0,07');
+    expect(maskAmount(155625)).toBe('1.556,25');
+    expect(maskAmount(123456789012)).toBe('1.234.567.890,12');
+  });
+  it('apagar o último dígito volta uma casa; colar com pontuação funciona', () => {
+    expect(digitsToMinor('1.000,0')).toBe(10000);
+    expect(digitsToMinor('R$ 1.234,56')).toBe(123456);
+  });
+  it('vazio ou só zeros é null; limita o tamanho', () => {
+    expect(digitsToMinor('')).toBeNull();
+    expect(digitsToMinor('0,00')).toBeNull();
+    expect(maskAmount(null)).toBe('');
+    expect(digitsToMinor('9'.repeat(20))).toBe(999999999999);
+  });
+  it('moedas sem centavos', () => {
+    expect(maskAmount(1500, 'JPY')).toBe('1.500');
   });
 });

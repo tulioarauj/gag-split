@@ -1,6 +1,6 @@
 // Componentes financeiros: valores, campo de dinheiro, escolha de pessoas, saldos e status de despesa.
-import { useEffect, useId, useState } from 'react';
-import { formatDay, formatMoney, parseAmount, toInputValue } from '@gagsplit/domain';
+import { useId } from 'react';
+import { digitsToMinor, formatDay, formatMoney, maskAmount } from '@gagsplit/domain';
 import { Avatar } from './ui';
 import { Icon } from './Icon';
 
@@ -12,27 +12,27 @@ export function Amount({ value, currency = 'BRL', signed, className = '' }: { va
   return <span className={`money tone-${tone} ${className}`}>{money(signed ? value : Math.abs(value), currency)}</span>;
 }
 
-/** Campo de dinheiro: aceita "1.234,56"; devolve centavos (ou null enquanto inválido). */
+/**
+ * Campo de dinheiro estilo maquininha: cada dígito entra pela direita, já com os centavos
+ * (para R$ 1.000,00 digite 100000). Devolve centavos (ou null com o campo vazio).
+ */
 export function MoneyInput({ label, value, currency, onChange, hint, error, autoFocus, big }: {
   label: string; value: number | null; currency: string; onChange: (v: number | null) => void;
   hint?: string; error?: string; autoFocus?: boolean; big?: boolean;
 }) {
   const id = useId();
-  const [text, setText] = useState(value == null ? '' : toInputValue(value, currency));
-  // Atualiza o texto quando o valor muda por fora (ex.: "dividir o resto")
-  useEffect(() => {
-    const parsed = parseAmount(text, currency);
-    if (value !== parsed) setText(value == null ? '' : toInputValue(value, currency));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, currency]);
+  // O texto sempre sai do valor: muda por fora (ex.: "dividir o resto") e o campo acompanha
+  const text = maskAmount(value, currency);
   return (
     <div className="field">
       <label className="field__label" htmlFor={id}>{label}</label>
       <div className={`money-input${big ? ' money-input--big' : ''}`}>
         <span aria-hidden="true">{currency === 'BRL' ? 'R$' : currency}</span>
-        <input id={id} className="input" inputMode="decimal" autoComplete="off" autoFocus={autoFocus} placeholder="0,00"
+        <input id={id} className="input" inputMode="numeric" autoComplete="off" autoFocus={autoFocus} placeholder={maskAmount(0, currency)}
           value={text} aria-invalid={!!error || undefined}
-          onChange={e => { setText(e.target.value); onChange(parseAmount(e.target.value, currency)); }} />
+          onChange={e => onChange(digitsToMinor(e.target.value))}
+          // O cursor fica sempre no fim: os dígitos entram pela direita
+          onFocus={e => { const el = e.currentTarget; requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length)); }} />
       </div>
       {hint ? <span className="field__hint">{hint}</span> : null}
       {error ? <span className="field__error" role="alert">{error}</span> : null}
