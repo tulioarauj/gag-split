@@ -1,12 +1,15 @@
 name: Testes
 
+# Uma rodada por pull request, e outra na main depois do merge (antes rodava também no push das branches
+# dev_…, o que dava duas verificações iguais em cada PR)
 on:
   push:
-    branches: [main, 'dev**']
+    branches: [main]
   pull_request:
 
 jobs:
   test:
+    name: Testes
     runs-on: ubuntu-latest
     # Uma rodada normal leva uns 8 minutos; o padrão do GitHub seria 6 horas
     timeout-minutes: 20
