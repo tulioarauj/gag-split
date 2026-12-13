@@ -3,7 +3,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
-  testDir: 'e2e',
+  testDir: 'tests/e2e',
   timeout: 60_000,
   // No emulador, a primeira execução de cada função sobe um processo novo (às vezes passa de 15 s).
   // Os testes esperam pelo efeito do servidor (saldo, membro novo), então a espera é longa.

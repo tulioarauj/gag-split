@@ -1,0 +1,24 @@
+# Atualizações de dependências: uma PR por semana para os pacotes npm (agrupadas) e outra para as GitHub Actions.
+# Correções de segurança chegam assim que saem, independentemente da agenda.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    groups:
+      dependencias:
+        patterns: ['*']
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Sao_Paulo
+    groups:
+      actions:
+        patterns: ['*']

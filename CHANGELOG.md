@@ -1,0 +1,75 @@
+# Histórico de versões
+
+O GagSplit segue [versionamento semântico](https://semver.org/lang/pt-BR/): o número do meio sobe com recurso novo,
+o último com correção ou ajuste que não muda o uso do app. Cada versão publicada tem a tag `release_X.Y.Z` no commit
+de merge da pull request correspondente. As versões até a 1.5.0 foram marcadas depois, a partir das PRs.
+
+## 1.5.1 · 13/12/2026
+
+- Repositório: ESLint no CI, testes de ponta a ponta em `tests/e2e`, versão do Node fixada (`.nvmrc`), Dependabot,
+  este histórico e README atualizado. Nada muda para quem usa o app.
+
+## 1.5.0 · 13/12/2026 (#15)
+
+- "Registrar pagamento" mostra a foto de quem paga e de quem recebe.
+- Campo de valor estilo maquininha: os dígitos entram pela direita, já com os centavos.
+- Registrar um pagamento, mesmo parcial, fecha "Quitar contas" e volta para o squad.
+- Quem entra num squad logo depois de criar a conta aparece com o próprio nome (e não "Diva"), também no aviso para quem administra.
+- CI roda uma vez por pull request.
+
+## 1.4.0 · 13/12/2026 (#14)
+
+- Squad: filtro Mês | Tudo na aba Despesas (viagem e evento abrem em Tudo; os outros, no mês atual).
+
+## 1.3.1 · 13/12/2026 (#13)
+
+- Lista de despesas: o texto de quem pagou não passa mais por baixo do valor.
+
+## 1.3.0 · 13/12/2026 (#12)
+
+- O convite não se perde quando a pessoa cria a conta e confirma o e-mail em outra aba.
+- Quem administra o squad recebe um aviso quando alguém entra.
+
+## 1.2.2 · 12/12/2026 (#11)
+
+- A foto do Google não volta por cima da foto escolhida.
+
+## 1.2.1 · 12/12/2026 (#10)
+
+- A foto nova aparece na hora nos squads.
+
+## 1.2.0 · 12/12/2026 (#9)
+
+- Ajustar a foto de perfil no círculo.
+
+## 1.1.0 · 12/12/2026 (#8)
+
+- Foto de perfil guardada no Storage: cópia da do Google e envio manual.
+
+## 1.0.1 · 12/12/2026 (#7)
+
+- Fotos sumindo no app instalado e "squad não encontrado" logo depois do convite.
+
+## 1.0.0 · 11/12/2026 (#6)
+
+- Testes de ponta a ponta, acessibilidade, segurança (CSP) e desempenho. Primeira versão completa.
+
+## 0.5.0 · 11/12/2026 (#5)
+
+- Fila de sincronização, conflitos, push, instalação e atualização, exportar CSV.
+
+## 0.4.0 · 11/12/2026 (#4)
+
+- Repetições e parcelas, categorias, comentários, notificações, comprovantes, busca, relatórios, @nick e assumir lugar.
+
+## 0.3.0 · 11/12/2026 (#3)
+
+- Acertos, pagamentos parciais, simplificação de dívidas, Pix copia e cola e miniatura dos links.
+
+## 0.2.0 · 11/12/2026 (#2)
+
+- Amizades, squads, pessoas sem conta, convites, despesas, divisões e saldos.
+
+## 0.1.0 · 11/12/2026 (#1)
+
+- Fundação: monorepo, design system, login, perfil, Pix, LGPD e PWA.

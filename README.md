@@ -16,9 +16,10 @@ Sem anúncios e sem limites artificiais. Instalável no Android, no iPhone e no 
 | 3. Pagamentos | Acertos, parciais, estornos, simplificação de dívidas, Pix copia e cola, cobranças, celebração | ✅ |
 | 4. Avançado | Repetições e parcelas, categorias, comentários, notificações, comprovantes, busca, relatórios, @nick, busca de pessoas, assumir lugar de quem estava sem conta. Multimoedas (câmbio) fica para depois | ✅ |
 | 5. Sincronização | Fila de sincronização própria, conflitos, push, instalação e atualização, exportar CSV | ✅ |
-| 6. Qualidade | Testes de ponta a ponta (Playwright), acessibilidade (axe), CSP, telas sob demanda, conferência diária dos saldos | ⏳ (no preview) |
+| 6. Qualidade | Testes de ponta a ponta (Playwright), acessibilidade (axe), CSP, telas sob demanda, conferência diária dos saldos | ✅ |
 
-As decisões de arquitetura estão em [docs/adr](docs/adr).
+Em produção em https://gag-split.web.app. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md); as decisões
+de arquitetura estão em [docs/adr](docs/adr).
 
 ## Estrutura
 
@@ -34,17 +35,19 @@ apps/web/              App (Vite + React + TypeScript + vite-plugin-pwa)
 packages/domain/       Regras puras (dinheiro, datas, perfil, Pix, divisões, razão, despesas, squads, acertos). Sem Firebase. Tudo testado.
 functions/             Cloud Functions: gatilho das despesas e pagamentos (saldos), squads, convites, Pix e exclusão de conta
 tests/rules/           Testes das regras do Firestore e do Storage (emulador)
-e2e/                   Testes de ponta a ponta (Playwright + emuladores) e acessibilidade (axe)
+tests/e2e/             Testes de ponta a ponta (Playwright + emuladores) e acessibilidade (axe)
 assets/brand/          Logo-fonte (SVG)
-tools/icons.mjs        Gera os ícones PNG a partir do logo
+tools/                 Ícones a partir do logo, miniatura dos links e capturas das telas
 docs/adr/              Decisões de arquitetura
-firestore.rules        Regras de segurança do Firestore
-firebase.json          Hosting, Firestore, Functions e emuladores
+firestore.rules        Regras de segurança do Firestore (storage.rules: do Storage)
+firebase.json          Hosting, Firestore, Storage, Functions e emuladores
+eslint.config.js       Linter do monorepo
+CHANGELOG.md           Histórico de versões
 ```
 
 ## Desenvolvimento
 
-Requisitos: Node.js 20 ou mais novo e, para os emuladores e os testes das regras, **Java 21** (por exemplo,
+Requisitos: Node.js 22 (veja `.nvmrc`) e, para os emuladores e os testes das regras, **Java 21** (por exemplo,
 `winget install EclipseAdoptium.Temurin.21.JDK`). O Firebase CLI vem como dependência do projeto (`npx firebase`).
 
 ```
@@ -60,17 +63,23 @@ cp apps/web/.env.example apps/web/.env.local   # preencha com a configuração d
 | `npm run test:e2e` | Testes de ponta a ponta e de acessibilidade (build + emuladores; precisa de Java e de `npx playwright install chromium`) |
 | `TELAS=1 npm run test:e2e` | Também tira capturas das telas em celular, tablet e computador (`test-results/telas/`) |
 | `npm run typecheck` | Verificação de tipos |
+| `npm run lint` | ESLint em todo o monorepo |
 | `npm run build` | Build de produção em `apps/web/dist` |
 | `npm run icons` | Regera os ícones a partir de `assets/brand/logo.svg` |
 | `npm run og` | Regera a miniatura dos links compartilhados (`apps/web/public/og-image.jpg`, usa o Edge) |
-| `npm run deploy` | Build e publicação no Firebase Hosting |
-| `npm run deploy:all` | Build e publicação de Hosting, regras/índices do Firestore e Functions |
+| `npm run deploy` | Build e publicação no Firebase Hosting (quando só o app mudou) |
+| `npm run deploy:all` | Build e publicação de tudo: Hosting, Functions e regras/índices do Firestore e do Storage (quando `functions/` ou as regras mudaram) |
 
 **Sem `.env.local`** (ou com `VITE_USE_EMULATORS=1`), o app usa os emuladores locais: rode
 `npx firebase emulators:start --project demo-gagsplit` em outro terminal.
 
 **Fluxo:** desenvolva numa branch `dev_*`, abra um pull request para `main` e publique depois do merge.
-O GitHub Actions roda tipos, testes, regras, build e os testes de ponta a ponta em cada push e PR.
+O GitHub Actions roda tipos, lint, testes, regras, build e os testes de ponta a ponta em cada pull request
+e de novo na `main` depois do merge. O Dependabot abre, às segundas, PRs com as atualizações de dependências.
+
+**Versões:** a versão fica em `package.json` e `apps/web/package.json` (um teste confere que são iguais) e aparece
+no rodapé do Perfil. A cada PR que vai para produção: suba a versão (recurso novo: `1.x.0`; correção: `1.x.y`),
+registre no [CHANGELOG](CHANGELOG.md), publique depois do merge e marque o commit de merge com a tag `release_X.Y.Z`.
 
 ## Configuração do Firebase (já feita no projeto `gag-split`)
 

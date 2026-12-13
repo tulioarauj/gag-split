@@ -27,14 +27,13 @@ const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate(
 /** Data da parcela `i` (0 = a primeira), sempre a partir da primeira: dia 31 vira o último dia nos meses curtos, sem "escorregar". */
 export function occurrenceDate(anchor: DayKey, freq: Freq, i: number): DayKey {
   const [y, m, d] = anchor.split('-').map(Number);
-  let yy = y, mm = m, dd = d;
   if (freq === 'weekly') {
     const t = new Date(Date.UTC(y, m - 1, d + 7 * i));
     return t.toISOString().slice(0, 10);
   }
+  let yy = y + i, mm = m;
   if (freq === 'monthly') { const k = (m - 1) + i; yy = y + Math.floor(k / 12); mm = (k % 12) + 1; }
-  else yy = y + i;
-  dd = Math.min(d, daysIn(yy, mm));
+  const dd = Math.min(d, daysIn(yy, mm));
   return `${String(yy).padStart(4, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
 }
 
