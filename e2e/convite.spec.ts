@@ -74,3 +74,41 @@ test('confirmou o e-mail e recarregou no meio: o app renova o token e o convite 
   await expect(r.getByRole('heading', { name: 'Carnaval' })).toBeVisible();
   await ctx.close();
 });
+
+test('confirmou o e-mail em outra aba e abriu o app pelo início: volta ao convite; a admin recebe o aviso', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const { page: a } = await newUser(browser, 'Ana Souza');
+  await a.getByRole('link', { name: 'Squads' }).first().click();
+  await a.getByRole('button', { name: 'Criar meu squad' }).click();
+  await a.getByLabel('Nome').fill('Réveillon');
+  await a.getByRole('button', { name: 'Criar squad' }).click();
+  await expect(a.getByRole('heading', { name: 'Réveillon' })).toBeVisible();
+  await a.getByRole('button', { name: 'Convocar as divas' }).click();
+  await a.getByRole('button', { name: 'Gerar link de convite' }).click();
+  const path = new URL(await a.getByLabel('Link de convite').inputValue()).pathname;
+
+  // Windsor abre o link sem conta, cria a conta e fecha a aba antes de confirmar
+  const ctx = await browser.newContext();
+  const w = await ctx.newPage();
+  await w.goto(path);
+  await w.getByRole('button', { name: 'Criar conta com e-mail' }).click();
+  const email = uniqueEmail('windsor');
+  await w.getByLabel('Nome').fill('Windsor Lima');
+  await w.getByLabel('E-mail').fill(email);
+  await w.getByLabel('Senha').fill('senha-forte-123');
+  await w.locator('form').getByRole('button', { name: 'Criar conta', exact: true }).last().click();
+  await expect(w.getByRole('button', { name: 'Já confirmei' })).toBeVisible();
+  await w.close();
+  await verifyEmail(email);
+
+  // Volta pelo início (como pelo ícone do app): o app leva ao convite
+  const w2 = await ctx.newPage();
+  await w2.goto('/');
+  await w2.getByRole('button', { name: 'Entrar no squad' }).click();
+  await expect(w2.getByRole('heading', { name: 'Réveillon' })).toBeVisible();
+  await ctx.close();
+
+  // Ana (admin) recebe o aviso
+  await a.goto('/atividade');
+  await expect(a.getByText('Windsor entrou no squad Réveillon')).toBeVisible({ timeout: 30_000 });
+});
