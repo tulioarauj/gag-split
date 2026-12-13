@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query, where } from 'firebase/firestore';
 import {
-  CURRENCIES, GROUP_TYPES, groupView, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
+  CURRENCIES, dayKeyOf, GROUP_TYPES, groupView, shiftMonth, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { addGhost, addMember, callError, claimLink, createClaimInvite, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
@@ -112,6 +112,10 @@ export function GroupDetailPage() {
   const [tab, setTab] = useState<Tab>('despesas');
   const [sheet, setSheet] = useState<SheetKind>('');
   const [busy, setBusy] = useState(false);
+  // Período da aba Despesas: null = o padrão do tipo de squad (viagem e evento: tudo; os outros: o mês)
+  const [period, setPeriod] = useState<'mes' | 'tudo' | null>(null);
+  const thisMonth = dayKeyOf().slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
   const uid = user!.uid;
   const listed = data.groups.find(x => x.id === gid) ?? data.pastGroups.find(x => x.id === gid);
   // Logo depois de entrar (convite, link de assumir lugar) a lista de squads pode ainda não ter recebido
@@ -136,7 +140,12 @@ export function GroupDetailPage() {
   const photoOf = (id: string) => (id === uid ? mine.photo : g.members[id]?.photo ?? '');
   const anyDebt = Object.values(view).some(e => Object.keys(e.pairs).length);
   const name = (id: string) => (id === uid ? 'Você' : g.members[id]?.name ?? data.person(id).name);
-  const list = exps.data as Expense[];
+  const all = exps.data as Expense[];
+  const mode = period ?? (g.type === 'trip' || g.type === 'event' ? 'tudo' : 'mes');
+  const list = mode === 'tudo' ? all : all.filter(e => e.date.startsWith(month));
+  // Dá para avançar até o mês da despesa mais à frente (parcelas futuras), e pelo menos até o mês atual
+  const lastMonth = all.reduce((m, e) => (e.date.slice(0, 7) > m ? e.date.slice(0, 7) : m), thisMonth);
+  const monthName = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   const totalSpent: Record<string, number> = {};
   for (const e of list) if (!e.deleted && e.status !== 'rejected' && e.kind !== 'payment') totalSpent[e.currency] = (totalSpent[e.currency] ?? 0) + e.amount;
 
@@ -181,14 +190,28 @@ export function GroupDetailPage() {
 
       {tab === 'despesas' ? <RecurrencesCard q={squadRecurrences(gid)} cacheKey={'rec-' + gid} /> : null}
       {tab === 'despesas' ? (
-        exps.loading ? <Spinner /> : list.length ? (
+        exps.loading ? <Spinner /> : all.length ? (
           <>
+            <div className="period">
+              <div className="seg" role="group" aria-label="Período">
+                <button aria-pressed={mode === 'mes'} onClick={() => setPeriod('mes')}>Mês</button>
+                <button aria-pressed={mode === 'tudo'} onClick={() => setPeriod('tudo')}>Tudo</button>
+              </div>
+              {mode === 'mes' ? (
+                <div className="month-nav">
+                  <button className="icon-btn" aria-label="Mês anterior" onClick={() => setMonth(shiftMonth(month, -1))}><Icon name="back" /></button>
+                  <strong>{monthName}</strong>
+                  <button className="icon-btn" aria-label="Próximo mês" disabled={month >= lastMonth} onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="chevron" /></button>
+                </div>
+              ) : null}
+            </div>
             <div className="kpis">
-              <div className="kpi"><small>Gasto do squad</small><strong>{Object.entries(totalSpent).map(([c, v]) => money(v, c)).join(' · ') || money(0, g.currency)}</strong></div>
+              <div className="kpi"><small>{mode === 'mes' ? 'Gasto no mês' : 'Gasto do squad'}</small><strong>{Object.entries(totalSpent).map(([c, v]) => money(v, c)).join(' · ') || money(0, g.currency)}</strong></div>
               <div className="kpi"><small>Despesas</small><strong>{list.filter(e => !e.deleted && e.kind !== 'payment').length}</strong></div>
               <div className="kpi"><small>Pessoas</small><strong>{Object.values(g.members).filter(m => m.active).length}</strong></div>
             </div>
-            <ExpenseList items={list} me={uid} nameOf={name} />
+            {list.length ? <ExpenseList items={list} me={uid} nameOf={name} />
+              : <p className="ink-2" style={{ textAlign: 'center', padding: 'var(--s-5) 0' }}>Nenhuma conta em {monthName}.</p>}
           </>
         ) : (
           <EmptyState art={<Icon name="receipt" size={44} />} title="Nenhuma conta ainda.">Lance a primeira e deixe o GagSplit fazer as contas.</EmptyState>
