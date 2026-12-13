@@ -162,3 +162,8 @@
 .notif__avatar { position: relative; flex: none; }
 .notif__kind { position: absolute; right: -4px; bottom: -4px; font-size: 14px; line-height: 1; }
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--magenta); }
+/* Período da aba Despesas do squad: Mês | Tudo e, no modo mês, as setas */
+.period { display: grid; gap: var(--s-2); }
+.period .seg { justify-self: start; min-width: 200px; }
+.period .month-nav strong { font-size: var(--fs-md); }
+@media (min-width: 640px) { .period { grid-template-columns: auto 1fr; align-items: center; } }

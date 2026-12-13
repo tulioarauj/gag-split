@@ -36,6 +36,16 @@ test('squad, despesa dividida, saldo e pagamento até ficar quite', async ({ bro
   await expect(saldoAna).toContainText('Você tem a receber');
   await expect(saldoAna).toContainText(/Bia Lima te deve R\$\s?45,00/);
 
+  // Período da aba Despesas: squad que não é de viagem abre no mês atual; dá para voltar um mês e ver tudo
+  await expect(a.getByRole('button', { name: 'Mês', pressed: true })).toBeVisible();
+  await expect(a.locator('.kpi').first()).toContainText(/Gasto no mês\s*R\$\s?90,00/);
+  await a.getByRole('button', { name: 'Mês anterior' }).click();
+  await expect(a.getByText(/Nenhuma conta em/)).toBeVisible();
+  await expect(a.locator('.kpi').first()).toContainText(/R\$\s?0,00/);
+  await a.getByRole('button', { name: 'Tudo' }).click();
+  await expect(a.locator('.kpi').first()).toContainText(/Gasto do squad\s*R\$\s?90,00/);
+  await expect(a.getByText('Jantar')).toBeVisible();
+
   // Bia vê a dívida no squad e registra o pagamento
   const b = bia.page;
   await b.reload();
@@ -59,7 +69,7 @@ test('squad, despesa dividida, saldo e pagamento até ficar quite', async ({ bro
   await b.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
 
   // Pagamento não é gasto: o squad gastou só o jantar
-  await expect(b.locator('.kpi', { hasText: 'Gasto do squad' })).toContainText(/R\$\s?90,00/);
+  await expect(b.locator('.kpi', { hasText: 'Gasto no mês' })).toContainText(/R\$\s?90,00/);
 
   // Bia troca o nome: o servidor leva a troca (nome e foto vão juntos) para o squad que Ana vê
   await b.getByRole('link', { name: 'Perfil', exact: true }).click();
