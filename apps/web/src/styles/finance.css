@@ -33,8 +33,8 @@
 .exp__main { min-width: 0; }
 .exp__title { display: flex; align-items: center; gap: var(--s-2); font-weight: var(--fw-semibold); }
 .exp__title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.exp__sub { color: var(--mute); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.exp__amt { text-align: right; font-size: var(--fs-sm); }
+.exp__sub { display: block; color: var(--mute); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp__amt { text-align: right; font-size: var(--fs-sm); white-space: nowrap; }
 .exp__amt small { display: block; color: var(--mute); font-size: var(--fs-xs); }
 .exp--deleted .exp__title span:first-child { text-decoration: line-through; color: var(--mute); }
 .month { font-size: var(--fs-xs); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: .08em; color: var(--mute); padding: var(--s-4) var(--s-5) var(--s-2); border-top: 1px solid var(--line); }
