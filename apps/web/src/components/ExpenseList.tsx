@@ -31,6 +31,8 @@ export function ExpenseList(p: ListProps) {
 }
 
 function ExpenseRows({ items, me, nameOf, showGroup }: ListProps) {
+  // Só o primeiro nome: a linha é estreita no celular e o valor ao lado não pode ser coberto
+  const first = (id: string) => nameOf(id).trim().split(/\s+/)[0];
   let lastMonth = '';
   return (
     <div className="card card--flush">
@@ -41,7 +43,7 @@ function ExpenseRows({ items, me, nameOf, showGroup }: ListProps) {
         const paid = e.payers.find(p => p.id === me)?.amount ?? 0;
         const share = e.shares.find(s => s.id === me)?.amount ?? 0;
         const mine = paid - share;
-        const payerText = e.payers.length > 1 ? `${e.payers.length} pessoas pagaram` : `${e.payers[0]?.id === me ? 'Você' : nameOf(e.payers[0]?.id)} pagou ${money(e.amount, e.currency)}`;
+        const payerText = e.payers.length > 1 ? `${e.payers.length} pessoas pagaram` : `${e.payers[0]?.id === me ? 'Você' : first(e.payers[0]?.id ?? '')} pagou ${money(e.amount, e.currency)}`;
         const [, mm, dd] = e.date.split('-');
         const st = syncStateOf(e);
         if (e.kind === 'payment') {
@@ -50,7 +52,7 @@ function ExpenseRows({ items, me, nameOf, showGroup }: ListProps) {
             <Link key={e.id} to={`/despesa/${e.id}`} className={`exp exp--payment${e.deleted ? ' exp--deleted' : ''}`}>
               <span className="exp__date" aria-hidden="true"><b>{dd}</b>{MONTHS[Number(mm) - 1]}</span>
               <span className="exp__main">
-                <span className="exp__title"><span>💸 {from === me ? 'Você' : nameOf(from)} pagou {to === me ? 'você' : nameOf(to)}</span><SyncBadge state={st} /></span>
+                <span className="exp__title"><span>💸 {from === me ? 'Você' : first(from)} pagou {to === me ? 'você' : first(to)}</span><SyncBadge state={st} /></span>
                 <span className="exp__sub">{showGroup ? `${showGroup(e.groupId)} · ` : ''}Pagamento</span>
               </span>
               <span className="exp__amt">
