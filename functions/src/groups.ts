@@ -16,9 +16,10 @@ import {
 const INVITE_DAYS = 30;
 
 /** Avisa quem administra o squad que entrou gente nova (um aviso que falha não desfaz a entrada). */
-async function tellAdmins(gid: string, g: GroupDoc, who: string, actor: string, ghostName?: string) {
+async function tellAdmins(gid: string, g: GroupDoc, who: string, whoName: string, actor: string, ghostName?: string) {
   const ids = Object.keys(g.members).filter(id => g.members[id].role === 'admin');
-  const name = await namesOf([who, actor, ...ids]);
+  // O nome de quem entrou vem de quem chamou: logo depois do cadastro o perfil público pode ainda não existir
+  const name = await namesOf([who, actor, ...ids], { [who]: whoName });
   await deliver(joinNotifs(gid, g, who, actor, name, Date.now(), ghostName)).catch(e => logger.error('aviso de entrada falhou', e));
 }
 
@@ -45,10 +46,14 @@ function mustMember(g: GroupDoc | undefined, uid: string): GroupDoc {
 
 const activeCount = (g: GroupDoc) => Object.values(g.members).filter(m => m.active).length;
 
-async function profileOf(uid: string): Promise<{ name: string; photo: string }> {
+/** Nome e foto do perfil público. `fallback`: o nome da conta (login), para quem acabou de se cadastrar e ainda não tem perfil gravado. */
+async function profileOf(uid: string, fallback = ''): Promise<{ name: string; photo: string }> {
   const p = (await db().doc(`profiles/${uid}`).get()).data();
-  return { name: cleanName(p?.name) || 'Diva', photo: typeof p?.photo === 'string' ? p.photo : '' };
+  return { name: cleanName(p?.name) || cleanName(fallback) || 'Diva', photo: typeof p?.photo === 'string' ? p.photo : '' };
 }
+
+/** Nome que a conta de login carrega (displayName do cadastro); vazio se não houver. */
+const loginName = (req: CallableRequest): string => (typeof req.auth?.token.name === 'string' ? req.auth.token.name : '');
 
 /** Põe uma pessoa com conta no squad (ou reativa quem tinha saído). */
 function addUser(g: GroupDoc, uid: string, prof: { name: string; photo: string }): Partial<GroupDoc> & Record<string, unknown> {
@@ -76,7 +81,7 @@ export const addMember = onCall(async req => {
     tx.update(ref, addUser(g, uid, prof));
     return g;
   });
-  await tellAdmins(groupId, squad, uid, me);
+  await tellAdmins(groupId, squad, uid, prof.name, me);
   const name = await namesOf([me]);
   await deliver([{
     to: uid, id: `sq_${groupId}_${uid}_${Date.now()}`, type: 'squad', title: `${name(me)} te colocou no squad ${squad.name}`,
@@ -182,13 +187,13 @@ export const joinGroup = onCall({ timeoutSeconds: 300 }, async req => {
   const me = uidOf(req);
   const token = str(req.data?.token, 'token', 60);
   const inv = await openInvite(token);
+  const prof = await profileOf(me, loginName(req));
   if (req.data?.ghostId != null) {
-    const r = await mergeGhost(inv.groupId, str(req.data.ghostId, 'ghostId', 40), me);
+    const r = await mergeGhost(inv.groupId, str(req.data.ghostId, 'ghostId', 40), me, prof);
     await db().doc(`invitations/${token}`).update({ uses: FieldValue.increment(1) });
-    if (r) await tellAdmins(inv.groupId, r.g, me, me, r.ghostName);
+    if (r) await tellAdmins(inv.groupId, r.g, me, prof.name, me, r.ghostName);
     return { groupId: inv.groupId };
   }
-  const prof = await profileOf(me);
   const joined = await db().runTransaction(async tx => {
     const ref = db().doc(`groups/${inv.groupId}`);
     const g = (await tx.get(ref)).data() as GroupDoc | undefined;
@@ -198,7 +203,7 @@ export const joinGroup = onCall({ timeoutSeconds: 300 }, async req => {
     tx.update(db().doc(`invitations/${token}`), { uses: FieldValue.increment(1) });
     return g;
   });
-  if (joined) await tellAdmins(inv.groupId, joined, me, me);
+  if (joined) await tellAdmins(inv.groupId, joined, me, prof.name, me);
   return { groupId: inv.groupId };
 });
 
@@ -329,9 +334,10 @@ export const claimGhost = onCall({ timeoutSeconds: 300 }, async req => {
   const me = uidOf(req);
   const token = str(req.data?.token, 'token', 60);
   const inv = await openClaim(token);
-  const r = await mergeGhost(inv.groupId, inv.ghostId, me);
+  const prof = await profileOf(me, loginName(req));
+  const r = await mergeGhost(inv.groupId, inv.ghostId, me, prof);
   await db().doc(`invitations/${token}`).update({ uses: FieldValue.increment(1) });
-  if (r) await tellAdmins(inv.groupId, r.g, me, me, r.ghostName);
+  if (r) await tellAdmins(inv.groupId, r.g, me, prof.name, me, r.ghostName);
   return { groupId: inv.groupId };
 });
 
@@ -342,9 +348,8 @@ export const claimGhost = onCall({ timeoutSeconds: 300 }, async req => {
  * 2. em cada despesa do squad (e no que ela vale nos saldos): troca o id;
  * 3. no saldo do squad e nos saldos entre pessoas: troca o id e soma o que agora é da conta.
  */
-async function mergeGhost(groupId: string, ghost: string, me: string): Promise<{ g: GroupDoc; ghostName: string } | null> {
+async function mergeGhost(groupId: string, ghost: string, me: string, prof: { name: string; photo: string }): Promise<{ g: GroupDoc; ghostName: string } | null> {
   const ref = db().doc(`groups/${groupId}`);
-  const prof = await profileOf(me);
   // null quando só está retomando um lugar já assumido (aí não há gente nova para avisar)
   const fresh = await db().runTransaction(async tx => {
     const g = (await tx.get(ref)).data() as GroupDoc | undefined;
