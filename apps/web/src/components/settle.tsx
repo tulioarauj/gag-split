@@ -56,12 +56,17 @@ function PixBox({ to, toName, amount }: { to: string; toName: string; amount: nu
  * Registrar um pagamento de `from` para `to`. O valor sugerido é o que falta; dá para pagar parte.
  * `before` (saldos do squad) serve para saber se o pagamento quita alguém e celebrar.
  */
-export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, before, simplify, onClose }: {
+export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, photoOf, before, simplify, onClose, onDone }: {
   groupId: string | null; from: string; to: string; suggested: number; currency: string;
-  nameOf: (id: string) => string; before?: Balances; simplify?: boolean; onClose: () => void;
+  nameOf: (id: string) => string; photoOf?: (id: string) => string; before?: Balances; simplify?: boolean; onClose: () => void;
+  /** Depois de registrar: fecha tudo e volta para a tela de baixo (sem isso, só esta janela fecha) */
+  onDone?: () => void;
 }) {
   const { user, data: meDoc } = useSession();
+  const data = useData();
   const toast = useToast();
+  // Foto: a que o squad guarda (quando vem de lá) ou a do perfil; sem foto ficam as iniciais
+  const photo = (id: string) => photoOf?.(id) || data.person(id).photo;
   const [amount, setAmount] = useState<number | null>(suggested);
   const [notes, setNotes] = useState('');
   const [err, setErr] = useState('');
@@ -80,7 +85,7 @@ export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, b
       if (!groupSettled(before, s) && groupSettled(after, s)) celebrate('Squad quite! Dívida paga. Diva plena.');
       else if ((me === from || me === to) && !personSettled(before, me, s) && personSettled(after, me, s)) celebrate();
     } else if (!partial && !over) celebrate();
-    onClose();
+    (onDone ?? onClose)();
   }
 
   async function charge() {
@@ -99,9 +104,9 @@ export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, b
     <Sheet title="Registrar pagamento" onClose={onClose}>
       <div className="stack">
         <div className="pay-route">
-          <span><Avatar name={nameOf(from)} size="sm" /> <b>{nameOf(from)}</b></span>
+          <span><Avatar name={nameOf(from)} photo={photo(from)} size="sm" /> <b>{nameOf(from)}</b></span>
           <Icon name="chevron" />
-          <span><Avatar name={nameOf(to)} size="sm" /> <b>{nameOf(to)}</b></span>
+          <span><Avatar name={nameOf(to)} photo={photo(to)} size="sm" /> <b>{nameOf(to)}</b></span>
         </div>
         <MoneyInput label="Valor pago" value={amount} currency={currency} onChange={v => { setAmount(v); setErr(''); }} big
           hint={partial ? `Pagamento parcial: ainda faltarão ${money(suggested - (amount ?? 0), currency)}.` : over ? 'Passa do que é devido: a diferença vira crédito de quem pagou.' : `Devido: ${money(suggested, currency)}`}
@@ -151,7 +156,7 @@ export function GroupSettleSheet({ groupId, balances, simplify, nameOf, photoOf,
 
   if (pick) {
     return <PaymentSheet groupId={groupId} from={pick.t.from} to={pick.t.to} suggested={pick.t.amount} currency={pick.currency}
-      nameOf={nameOf} before={balances} simplify={simplify} onClose={() => setPick(null)} />;
+      nameOf={nameOf} photoOf={photoOf} before={balances} simplify={simplify} onClose={() => setPick(null)} onDone={onClose} />;
   }
   return (
     <Sheet title="Quitar contas" onClose={onClose}>
@@ -220,7 +225,7 @@ export function FriendSettleSheet({ fid, onClose }: { fid: string; onClose: () =
   if (pick) {
     const from = pick.amount > 0 ? fid : me, to = pick.amount > 0 ? me : fid;
     return <PaymentSheet groupId={pick.groupId} from={from} to={to} suggested={Math.abs(pick.amount)} currency={pick.currency}
-      nameOf={name} onClose={() => setPick(null)} />;
+      nameOf={name} onClose={() => setPick(null)} onDone={onClose} />;
   }
   return (
     <Sheet title={`Acertar com ${data.person(fid).name.split(' ')[0]}`} onClose={onClose}>

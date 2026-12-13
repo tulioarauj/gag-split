@@ -81,6 +81,27 @@ export function toInputValue(minor: number, currency: CurrencyCode = DEFAULT_CUR
   return (neg ? '-' : '') + (d ? abs.slice(0, -d) + ',' + abs.slice(-d) : abs);
 }
 
+/** Máximo de dígitos no campo de dinheiro que preenche da direita (12 = 9.999.999.999,99). */
+export const MASK_DIGITS = 12;
+
+/**
+ * Campo de dinheiro estilo maquininha: os dígitos digitados entram pela direita, já com as casas decimais.
+ * "100000" -> 100000 (R$ 1.000,00). Ignora tudo que não for dígito (colar "1.234,56" dá 123456).
+ * Devolve null quando não há dígito nenhum (ou só zeros).
+ */
+export function digitsToMinor(input: string): number | null {
+  const digits = String(input ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, MASK_DIGITS);
+  return digits ? Number(digits) : null;
+}
+
+/** Texto do campo estilo maquininha: 100000 -> "1.000,00"; null -> "". */
+export function maskAmount(minor: number | null, currency: CurrencyCode = DEFAULT_CURRENCY): string {
+  if (minor == null) return '';
+  const d = minorUnits(currency), abs = Math.abs(minor);
+  const int = Math.floor(abs / 10 ** d), frac = String(abs % 10 ** d).padStart(d, '0');
+  return (minor < 0 ? '-' : '') + String(int).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (d ? ',' + frac : '');
+}
+
 /**
  * Divide `total` em partes proporcionais aos pesos, fechando a soma exata (método do maior resto).
  * Os centavos que sobram vão para os maiores restos; empate fica com quem vem primeiro na lista.

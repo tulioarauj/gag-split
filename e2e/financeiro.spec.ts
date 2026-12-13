@@ -25,7 +25,12 @@ test('squad, despesa dividida, saldo e pagamento até ficar quite', async ({ bro
   // Ana lança R$ 90,00 dividido igualmente
   await a.getByRole('main').getByRole('link', { name: 'Lançar uma conta' }).click();
   await a.getByLabel('Descrição').fill('Jantar');
-  await a.getByLabel('Valor', { exact: true }).fill('90,00');
+  // Campo estilo maquininha: os dígitos entram pela direita, já com os centavos
+  const valor = a.getByLabel('Valor', { exact: true });
+  await valor.pressSequentially('9');
+  await expect(valor).toHaveValue('0,09');
+  await valor.pressSequentially('000');
+  await expect(valor).toHaveValue('90,00');
   // Bia entrou agora: a divisão da conta nova já a inclui assim que o squad atualiza
   await expect(a.getByRole('button', { name: 'Bia Lima', pressed: true })).toBeVisible();
   await a.locator('form').getByRole('button', { name: 'Lançar uma conta' }).click();
@@ -66,7 +71,8 @@ test('squad, despesa dividida, saldo e pagamento até ficar quite', async ({ bro
   await a.waitForTimeout(3000);
   await expect(a.getByText(/precisa(m)? da sua atenção/)).toHaveCount(0);
   await expect(b.getByText(/precisa(m)? da sua atenção/)).toHaveCount(0);
-  await b.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+  // Registrar o pagamento fecha tudo e volta para o squad (não fica a lista de pagamentos aberta)
+  await expect(b.getByRole('dialog')).toHaveCount(0);
 
   // Pagamento não é gasto: o squad gastou só o jantar
   await expect(b.locator('.kpi', { hasText: 'Gasto no mês' })).toContainText(/R\$\s?90,00/);
