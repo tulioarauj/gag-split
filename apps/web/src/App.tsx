@@ -1,6 +1,7 @@
 // Rotas. Sem login: tela de acesso. Logada sem e-mail confirmado: confirmação. Logada: o app.
 import { lazy, useEffect } from 'react';
-import { BrowserRouter, Link, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { savePending, takePending } from './lib/pendingLink';
 import { SessionProvider, useSession } from './state/session';
 import { ToastProvider, useToast } from './components/Toasts';
 import { AppShell } from './components/AppShell';
@@ -48,6 +49,13 @@ function Gate() {
     }
   }, [toast]);
   useEffect(() => onWriteError(m => toast(m, 'error')), [toast]);
+  // Convite aberto sem login: guarda o link e, depois de entrar (por qualquer caminho, até em outra aba), volta a ele
+  const loc = useLocation();
+  const nav = useNavigate();
+  useEffect(() => {
+    if (status === 'signedOut' || status === 'unverified') savePending(loc.pathname);
+    else if (status === 'ready') { const p = takePending(); if (p && p !== loc.pathname) nav(p, { replace: true }); }
+  }, [status, loc.pathname, nav]);
   if (status === 'loading') return <Spinner label="Abrindo o GagSplit" />;
   if (status === 'signedOut') return <AuthPage />;
   if (status === 'unverified') return <VerifyEmailPage />;

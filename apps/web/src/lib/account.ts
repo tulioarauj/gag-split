@@ -16,6 +16,7 @@ import {
 import { auth, db, functions, setSharedDevice, wipeLocalData } from './firebase';
 import { isCancel } from './authCopy';
 import { clearOutbox } from './outbox';
+import { peekPending } from './pendingLink';
 
 export interface UserDoc {
   name: string;
@@ -67,10 +68,12 @@ export const signInEmail = (email: string, pw: string) => signInWithEmailAndPass
 export async function signUpEmail(name: string, email: string, pw: string) {
   const c = await createUserWithEmailAndPassword(auth, email.trim(), pw);
   await updateProfile(c.user, { displayName: cleanName(name) });
-  await sendEmailVerification(c.user);
+  await sendEmailVerification(c.user, verifyLink());
   return c.user;
 }
-export const resendVerification = () => auth.currentUser && sendEmailVerification(auth.currentUser);
+export const resendVerification = () => auth.currentUser && sendEmailVerification(auth.currentUser, verifyLink());
+/** Botão "Continuar" do e-mail de confirmação: volta ao convite que estava aberto (ou ao início). */
+const verifyLink = () => ({ url: location.origin + (peekPending() ?? '/') });
 export const sendReset = (email: string) => sendPasswordResetEmail(auth, email.trim());
 
 /** Confere se o e-mail foi confirmado (depois de clicar no link) e renova o token para as regras verem. */

@@ -1,7 +1,7 @@
 // Textos e destinatários das notificações dentro do app.
 import { describe, expect, it } from 'vitest';
 import { buildExpense, buildPayment, type ExpenseDoc } from '@gagsplit/domain';
-import { commentNotifs, expenseNotifs } from '../src/notify';
+import { commentNotifs, expenseNotifs, joinNotifs } from '../src/notify';
 
 const names: Record<string, string> = { ana: 'Ana', bia: 'Bia', cris: 'Cris', g_tia000000000001: 'Tia' };
 const name = (id: string) => names[id] ?? 'Alguém';
@@ -49,5 +49,31 @@ describe('notificações de comentário', () => {
     expect(n[0].title).toBe('Bia comentou em “Mercado”');
     expect(n[0].body.length).toBe(120);
     expect(n[0].body.endsWith('…')).toBe(true);
+  });
+});
+
+describe('joinNotifs', () => {
+  const g = { name: 'Réveillon', members: {
+    ana: { role: 'admin', active: true, kind: 'user' }, bia: { role: 'member', active: true, kind: 'user' },
+    caio: { role: 'admin', active: false, kind: 'user' }, dani: { role: 'admin', active: true, kind: 'user' },
+    g_x: { role: 'admin', active: true, kind: 'ghost' }, win: { role: 'member', active: true, kind: 'user' },
+  } };
+  const nm = (id: string) => ({ ana: 'Ana', dani: 'Dani', win: 'Windsor' } as Record<string, string>)[id] ?? id;
+  it('entrada pelo convite avisa só os admins ativos com conta', () => {
+    const n = joinNotifs('g1', g, 'win', 'win', nm, 5);
+    expect(n.map(x => x.to).sort()).toEqual(['ana', 'dani']);
+    expect(n[0]).toMatchObject({ type: 'squad', title: 'Windsor entrou no squad Réveillon', body: 'Entrou pelo link de convite.', link: '/squads/g1', actor: 'win' });
+    expect(new Set(n.map(x => x.id)).size).toBe(2);
+  });
+  it('quem colocou não recebe aviso; o texto diz quem colocou', () => {
+    const n = joinNotifs('g1', g, 'win', 'ana', nm, 5);
+    expect(n.map(x => x.to)).toEqual(['dani']);
+    expect(n[0].title).toBe('Ana colocou Windsor no squad Réveillon');
+  });
+  it('assumindo o lugar de quem estava sem conta', () => {
+    expect(joinNotifs('g1', g, 'win', 'win', nm, 5, 'Win')[0].body).toBe('Assumiu o lugar de Win.');
+  });
+  it('admin que entra (retomando) não avisa a si mesmo', () => {
+    expect(joinNotifs('g1', g, 'ana', 'ana', nm, 5).map(x => x.to)).toEqual(['dani']);
   });
 });

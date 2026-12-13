@@ -5,14 +5,22 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { randomBytes } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { logger } from 'firebase-functions';
 import { diffDelta, groupContribution, type Applied } from './balances.js';
 import { readPairs, writePairs } from './expenses.js';
-import { deliver, namesOf } from './notify.js';
+import { deliver, joinNotifs, namesOf } from './notify.js';
 import {
   cleanName, GROUP_MEMBERS_MAX, groupSettled, isGhost, renameBalances, renameEffect, renameExpense, renameIds, type ExpenseDoc, newGhostId, nextAdmin, personSettled, type Balances, type GroupDoc, type GroupMember,
 } from '@gagsplit/domain';
 
 const INVITE_DAYS = 30;
+
+/** Avisa quem administra o squad que entrou gente nova (um aviso que falha não desfaz a entrada). */
+async function tellAdmins(gid: string, g: GroupDoc, who: string, actor: string, ghostName?: string) {
+  const ids = Object.keys(g.members).filter(id => g.members[id].role === 'admin');
+  const name = await namesOf([who, actor, ...ids]);
+  await deliver(joinNotifs(gid, g, who, actor, name, Date.now(), ghostName)).catch(e => logger.error('aviso de entrada falhou', e));
+}
 
 export function uidOf(req: CallableRequest): string {
   const a = req.auth;
@@ -66,11 +74,12 @@ export const addMember = onCall(async req => {
     const ref = db().doc(`groups/${groupId}`);
     const g = mustMember((await tx.get(ref)).data() as GroupDoc | undefined, me);
     tx.update(ref, addUser(g, uid, prof));
-    return g.name;
+    return g;
   });
+  await tellAdmins(groupId, squad, uid, me);
   const name = await namesOf([me]);
   await deliver([{
-    to: uid, id: `sq_${groupId}_${uid}_${Date.now()}`, type: 'squad', title: `${name(me)} te colocou no squad ${squad}`,
+    to: uid, id: `sq_${groupId}_${uid}_${Date.now()}`, type: 'squad', title: `${name(me)} te colocou no squad ${squad.name}`,
     body: 'Agora vocês dividem as contas por lá.', link: `/squads/${groupId}`, actor: me,
   }]).catch(() => undefined);
   return { ok: true };
@@ -174,19 +183,22 @@ export const joinGroup = onCall({ timeoutSeconds: 300 }, async req => {
   const token = str(req.data?.token, 'token', 60);
   const inv = await openInvite(token);
   if (req.data?.ghostId != null) {
-    await mergeGhost(inv.groupId, str(req.data.ghostId, 'ghostId', 40), me);
+    const r = await mergeGhost(inv.groupId, str(req.data.ghostId, 'ghostId', 40), me);
     await db().doc(`invitations/${token}`).update({ uses: FieldValue.increment(1) });
+    if (r) await tellAdmins(inv.groupId, r.g, me, me, r.ghostName);
     return { groupId: inv.groupId };
   }
   const prof = await profileOf(me);
-  await db().runTransaction(async tx => {
+  const joined = await db().runTransaction(async tx => {
     const ref = db().doc(`groups/${inv.groupId}`);
     const g = (await tx.get(ref)).data() as GroupDoc | undefined;
     if (!g || g.status !== 'active') throw new HttpsError('failed-precondition', 'Este squad foi encerrado.');
-    if (g.memberIds.includes(me)) return;
+    if (g.memberIds.includes(me)) return null;
     tx.update(ref, addUser(g, me, prof));
     tx.update(db().doc(`invitations/${token}`), { uses: FieldValue.increment(1) });
+    return g;
   });
+  if (joined) await tellAdmins(inv.groupId, joined, me, me);
   return { groupId: inv.groupId };
 });
 
@@ -317,8 +329,9 @@ export const claimGhost = onCall({ timeoutSeconds: 300 }, async req => {
   const me = uidOf(req);
   const token = str(req.data?.token, 'token', 60);
   const inv = await openClaim(token);
-  await mergeGhost(inv.groupId, inv.ghostId, me);
+  const r = await mergeGhost(inv.groupId, inv.ghostId, me);
   await db().doc(`invitations/${token}`).update({ uses: FieldValue.increment(1) });
+  if (r) await tellAdmins(inv.groupId, r.g, me, me, r.ghostName);
   return { groupId: inv.groupId };
 });
 
@@ -329,15 +342,16 @@ export const claimGhost = onCall({ timeoutSeconds: 300 }, async req => {
  * 2. em cada despesa do squad (e no que ela vale nos saldos): troca o id;
  * 3. no saldo do squad e nos saldos entre pessoas: troca o id e soma o que agora é da conta.
  */
-async function mergeGhost(groupId: string, ghost: string, me: string) {
+async function mergeGhost(groupId: string, ghost: string, me: string): Promise<{ g: GroupDoc; ghostName: string } | null> {
   const ref = db().doc(`groups/${groupId}`);
   const prof = await profileOf(me);
-  await db().runTransaction(async tx => {
+  // null quando só está retomando um lugar já assumido (aí não há gente nova para avisar)
+  const fresh = await db().runTransaction(async tx => {
     const g = (await tx.get(ref)).data() as GroupDoc | undefined;
     if (!g || g.status !== 'active') throw new HttpsError('failed-precondition', 'Este squad foi encerrado.');
     const m = g.members[ghost];
     if (!m || m.kind !== 'ghost') throw new HttpsError('not-found', 'Essa pessoa não está no squad.');
-    if (m.mergedInto === me) return; // retomando
+    if (m.mergedInto === me) return null; // retomando
     if (m.mergedInto) throw new HttpsError('already-exists', 'Esse lugar já foi assumido por outra conta.');
     if (!m.active) throw new HttpsError('failed-precondition', 'Essa pessoa saiu do squad.');
     if (g.members[me]) {
@@ -348,6 +362,7 @@ async function mergeGhost(groupId: string, ghost: string, me: string) {
       [`members.${ghost}.active`]: false, [`members.${ghost}.mergedInto`]: me, [`members.${me}`]: nm,
       memberIds: FieldValue.arrayUnion(me), updatedAt: FieldValue.serverTimestamp(),
     });
+    return { g, ghostName: m.name };
   });
 
   const al = { [ghost]: me };
@@ -377,5 +392,5 @@ async function mergeGhost(groupId: string, ghost: string, me: string) {
     const pairs = await readPairs(tx, delta);
     tx.set(gbRef, { byCurrency: next, appliedSimplify: g.simplify, updatedAt: FieldValue.serverTimestamp() });
     writePairs(tx, pairs);
-  });
+  });  return fresh;
 }

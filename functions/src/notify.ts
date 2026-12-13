@@ -61,6 +61,19 @@ export function commentNotifs(eid: string, cid: string, e: ExpenseDoc, by: strin
   }));
 }
 
+/**
+ * Gente nova no squad: avisa quem administra (menos quem entrou e quem colocou).
+ * `ghostName`: entrou assumindo o lugar de quem estava sem conta. `stamp` deixa o id único por entrada.
+ */
+export function joinNotifs(gid: string, g: { name: string; members: Record<string, { role: string; active: boolean; kind: string }> },
+  who: string, actor: string, name: (id: string) => string, stamp: number, ghostName?: string): Notif[] {
+  const admins = Object.entries(g.members)
+    .filter(([id, m]) => m.role === 'admin' && m.active && m.kind === 'user' && !isGhost(id) && id !== who && id !== actor).map(([id]) => id);
+  const title = actor === who ? `${name(who)} entrou no squad ${g.name}` : `${name(actor)} colocou ${name(who)} no squad ${g.name}`;
+  const body = ghostName ? `Assumiu o lugar de ${ghostName}.` : actor === who ? 'Entrou pelo link de convite.' : 'Agora tem gente nova dividindo as contas.';
+  return admins.map(to => ({ to, id: `join_${gid}_${who}_${stamp}_${to}`, type: 'squad' as const, title, body, link: `/squads/${gid}`, actor }));
+}
+
 /** Grava as notificações (fora das transações financeiras: um aviso que falha não desfaz um saldo). */
 export async function deliver(list: Notif[]) {
   if (!list.length) return;
