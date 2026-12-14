@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query, where } from 'firebase/firestore';
 import {
-  CURRENCIES, dayKeyOf, GROUP_TYPES, groupView, shiftMonth, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
+  balancesOf, CURRENCIES, dayKeyOf, GROUP_TYPES, groupView, shiftMonth, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { addGhost, addMember, callError, claimLink, createClaimInvite, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
@@ -138,7 +138,6 @@ export function GroupDetailPage() {
   // Os meus vêm direto do meu perfil, para a troca aparecer na hora para mim.
   const mine = data.person(uid);
   const photoOf = (id: string) => (id === uid ? mine.photo : g.members[id]?.photo ?? '');
-  const anyDebt = Object.values(view).some(e => Object.keys(e.pairs).length);
   const name = (id: string) => (id === uid ? 'Você' : g.members[id]?.name ?? data.person(id).name);
   const all = exps.data as Expense[];
   const mode = period ?? (g.type === 'trip' || g.type === 'event' ? 'tudo' : 'mes');
@@ -146,6 +145,15 @@ export function GroupDetailPage() {
   // Dá para avançar até o mês da despesa mais à frente (parcelas futuras), e pelo menos até o mês atual
   const lastMonth = all.reduce((m, e) => (e.date.slice(0, 7) > m ? e.date.slice(0, 7) : m), thisMonth);
   const monthName = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  // Saldos do período escolhido: no mês, só as contas e pagamentos com data nele (acerto de um mês fechado);
+  // em Tudo, o saldo do squad, que o servidor mantém
+  // (enquanto as despesas carregam, fica o saldo do squad)
+  const byMonth = mode === 'mes' && !exps.loading;
+  const periodRaw = byMonth ? balancesOf(list) : balances;
+  const shown = byMonth ? groupView(periodRaw, g.simplify) : view;
+  const anyDebt = Object.values(shown).some(e => Object.keys(e.pairs).length);
+  // Pagamento registrado ao quitar um mês que já passou: a data sugerida é o último dia dele
+  const payDate = byMonth && month < thisMonth ? dayKeyOf(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0, 12)) : dayKeyOf();
   const totalSpent: Record<string, number> = {};
   for (const e of list) if (!e.deleted && e.status !== 'rejected' && e.kind !== 'payment') totalSpent[e.currency] = (totalSpent[e.currency] ?? 0) + e.amount;
 
@@ -170,7 +178,22 @@ export function GroupDetailPage() {
       {g.description ? <p className="ink-2">{g.description}</p> : null}
       {!isMember ? <div className="banner">Você saiu deste squad. Dá para ver o histórico, mas não lançar nem editar.</div> : null}
 
-      <MyGroupBalance balances={view} me={uid} nameOf={name} />
+      {!exps.loading && all.length ? (
+        <div className="period">
+          <div className="seg" role="group" aria-label="Período">
+            <button aria-pressed={mode === 'mes'} onClick={() => setPeriod('mes')}>Mês</button>
+            <button aria-pressed={mode === 'tudo'} onClick={() => setPeriod('tudo')}>Tudo</button>
+          </div>
+          {mode === 'mes' ? (
+            <div className="month-nav">
+              <button className="icon-btn" aria-label="Mês anterior" onClick={() => setMonth(shiftMonth(month, -1))}><Icon name="back" /></button>
+              <strong>{monthName}</strong>
+              <button className="icon-btn" aria-label="Próximo mês" disabled={month >= lastMonth} onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="chevron" /></button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <MyGroupBalance balances={shown} me={uid} nameOf={name} month={byMonth ? monthName : ''} total={byMonth ? view : undefined} />
       {isMember && anyDebt ? (
         <Button variant="gold" onClick={() => setSheet('settle')}><Icon name="check" size={20} /> Quitar contas</Button>
       ) : null}
@@ -192,19 +215,6 @@ export function GroupDetailPage() {
       {tab === 'despesas' ? (
         exps.loading ? <Spinner /> : all.length ? (
           <>
-            <div className="period">
-              <div className="seg" role="group" aria-label="Período">
-                <button aria-pressed={mode === 'mes'} onClick={() => setPeriod('mes')}>Mês</button>
-                <button aria-pressed={mode === 'tudo'} onClick={() => setPeriod('tudo')}>Tudo</button>
-              </div>
-              {mode === 'mes' ? (
-                <div className="month-nav">
-                  <button className="icon-btn" aria-label="Mês anterior" onClick={() => setMonth(shiftMonth(month, -1))}><Icon name="back" /></button>
-                  <strong>{monthName}</strong>
-                  <button className="icon-btn" aria-label="Próximo mês" disabled={month >= lastMonth} onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="chevron" /></button>
-                </div>
-              ) : null}
-            </div>
             <div className="kpis">
               <div className="kpi"><small>{mode === 'mes' ? 'Gasto no mês' : 'Gasto do squad'}</small><strong>{Object.entries(totalSpent).map(([c, v]) => money(v, c)).join(' · ') || money(0, g.currency)}</strong></div>
               <div className="kpi"><small>Despesas</small><strong>{list.filter(e => !e.deleted && e.kind !== 'payment').length}</strong></div>
@@ -218,7 +228,7 @@ export function GroupDetailPage() {
         )
       ) : null}
 
-      {tab === 'saldos' ? <GroupBalances balances={view} simplify={g.simplify} nameOf={name} photoOf={photoOf} /> : null}
+      {tab === 'saldos' ? <GroupBalances balances={shown} simplify={g.simplify} nameOf={name} photoOf={photoOf} /> : null}
 
       {tab === 'membros' ? (
         <div className="stack">
@@ -277,28 +287,35 @@ export function GroupDetailPage() {
       {sheet === 'ghost' ? <GhostSheet gid={gid} onClose={() => setSheet('')} /> : null}
       {sheet === 'invite' ? <InviteSheet group={g} onClose={() => setSheet('')} /> : null}
       {sheet === 'settings' ? <SettingsSheet group={g} onClose={() => setSheet('')} /> : null}
-      {sheet === 'settle' ? <GroupSettleSheet groupId={gid} balances={balances} simplify={g.simplify} nameOf={name} photoOf={photoOf} onClose={() => setSheet('')} /> : null}
+      {sheet === 'settle' ? <GroupSettleSheet groupId={gid} balances={periodRaw} date={payDate} period={byMonth ? monthName : ''} simplify={g.simplify} nameOf={name} photoOf={photoOf} onClose={() => setSheet('')} /> : null}
     </div>
   );
 }
 
-/** Meu saldo no squad, por moeda. */
-function MyGroupBalance({ balances, me, nameOf }: { balances: Balances; me: string; nameOf: (id: string) => string }) {
+/** Meu saldo no squad, por moeda. Com `month`, é o saldo só daquele mês; `total` (o saldo do squad) aparece embaixo quando difere. */
+function MyGroupBalance({ balances, me, nameOf, month = '', total }: { balances: Balances; me: string; nameOf: (id: string) => string; month?: string; total?: Balances }) {
   const rows = Object.entries(balances).map(([c, e]) => ({ c, net: e.net[me] ?? 0, with: personView(e, me) }));
   const any = rows.some(r => r.net !== 0);
+  const inMonth = month ? ` em ${month}` : '';
+  const net = (b: Balances | undefined): Record<string, number> => Object.fromEntries(Object.entries(b ?? {}).map(([c, e]) => [c, e.net[me] ?? 0]).filter(([, v]) => v));
+  const all = net(total), cur = net(balances);
+  const differs = !!total && JSON.stringify(all) !== JSON.stringify(cur);
   return (
-    <section className="card card--hero" aria-label="Seu saldo no squad">
+    <section className="card card--hero" aria-label={`Seu saldo no squad${inMonth}`}>
       {!any ? (
-        <p className="hero-balance__label">Você está em dia neste squad. ✨</p>
+        <p className="hero-balance__label">Você está em dia{month ? inMonth : ' neste squad'}. ✨</p>
       ) : rows.filter(r => r.net).map(r => (
         <div key={r.c} className="stack-sm">
-          <p className="hero-balance__label">{r.net > 0 ? 'Você tem a receber' : 'Você deve'}</p>
+          <p className="hero-balance__label">{r.net > 0 ? 'Você tem a receber' : 'Você deve'}{inMonth}</p>
           <p className={`amount ${r.net > 0 ? 'amount--owed' : 'amount--owe'}`}>{money(Math.abs(r.net), r.c)}</p>
           <p className="muted" style={{ fontSize: 13 }}>
             {r.with.map(w => (w.amount > 0 ? `${nameOf(w.id)} te deve ${money(w.amount, r.c)}` : `você deve ${money(-w.amount, r.c)} a ${nameOf(w.id)}`)).join(' · ')}
           </p>
         </div>
       ))}
+      {differs ? (
+        <p className="muted" style={{ fontSize: 13 }}>No total do squad: {Object.entries(all).map(([c, v]) => (v > 0 ? `você tem a receber ${money(v, c)}` : `você deve ${money(-v, c)}`)).join(' · ') || 'você está em dia'}</p>
+      ) : null}
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { doc } from 'firebase/firestore';
 import { renderSVG } from 'uqr';
 import {
-  applyToBalances, dayKeyOf, formatPixKey, groupSettled, groupView, pairTransfers, personSettled, personView, pixPayload,
+  applyToBalances, dayKeyOf, formatPixKey, isDayKey, type DayKey, groupSettled, groupView, pairTransfers, personSettled, personView, pixPayload,
   settlementEffect, type Balances, type Transfer,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
@@ -14,7 +14,7 @@ import { shareLink } from '../lib/social';
 import { useSession } from '../state/session';
 import { useData } from '../state/data';
 import { useLiveDoc } from '../state/live';
-import { Avatar, Button, Sheet, Spinner, TextInput } from './ui';
+import { Avatar, Button, Field, Sheet, Spinner, TextInput } from './ui';
 import { MoneyInput, money } from './finance';
 import { Icon } from './Icon';
 import { useToast } from './Toasts';
@@ -56,8 +56,10 @@ function PixBox({ to, toName, amount }: { to: string; toName: string; amount: nu
  * Registrar um pagamento de `from` para `to`. O valor sugerido é o que falta; dá para pagar parte.
  * `before` (saldos do squad) serve para saber se o pagamento quita alguém e celebrar.
  */
-export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, photoOf, before, simplify, onClose, onDone }: {
+export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, photoOf, before, simplify, date: initialDate, onClose, onDone }: {
   groupId: string | null; from: string; to: string; suggested: number; currency: string;
+  /** Data sugerida do pagamento (ao quitar um mês que já passou, o último dia dele); sem ela, hoje */
+  date?: DayKey;
   nameOf: (id: string) => string; photoOf?: (id: string) => string; before?: Balances; simplify?: boolean; onClose: () => void;
   /** Depois de registrar: fecha tudo e volta para a tela de baixo (sem isso, só esta janela fecha) */
   onDone?: () => void;
@@ -69,6 +71,7 @@ export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, p
   const photo = (id: string) => photoOf?.(id) || data.person(id).photo;
   const [amount, setAmount] = useState<number | null>(suggested);
   const [notes, setNotes] = useState('');
+  const [date, setDate] = useState<DayKey>(initialDate ?? dayKeyOf());
   const [err, setErr] = useState('');
   const me = user!.uid;
   const partial = amount != null && amount > 0 && amount < suggested;
@@ -76,7 +79,8 @@ export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, p
 
   function save() {
     if (!amount || amount <= 0) { setErr('Digite o valor pago.'); return; }
-    const r = savePayment(user!, { groupId, from, to, amount, currency, date: dayKeyOf(), notes });
+    if (!isDayKey(date)) { setErr('Escolha a data do pagamento.'); return; }
+    const r = savePayment(user!, { groupId, from, to, amount, currency, date, notes });
     if (!r.ok) { setErr(r.error); return; }
     toast(partial ? 'Pagamento parcial registrado.' : 'Pagamento registrado.', 'success');
     if (before) {
@@ -111,6 +115,9 @@ export function PaymentSheet({ groupId, from, to, suggested, currency, nameOf, p
         <MoneyInput label="Valor pago" value={amount} currency={currency} onChange={v => { setAmount(v); setErr(''); }} big
           hint={partial ? `Pagamento parcial: ainda faltarão ${money(suggested - (amount ?? 0), currency)}.` : over ? 'Passa do que é devido: a diferença vira crédito de quem pagou.' : `Devido: ${money(suggested, currency)}`}
           error={err} />
+        <Field label="Data do pagamento" hint={date !== dayKeyOf() ? 'O pagamento entra no mês desta data.' : undefined}>
+          {fid => <input id={fid} className="input" type="date" value={date} max={dayKeyOf()} onChange={e => { setDate(e.target.value); setErr(''); }} />}
+        </Field>
         <TextInput label="Observação (opcional)" value={notes} onChange={e => setNotes(e.target.value)} maxLength={200} placeholder="Ex.: Pix do mercado" />
         {me === from && currency === 'BRL' ? <PixBox to={to} toName={nameOf(to)} amount={amount} /> : null}
         <Button variant="gold" onClick={save}><Icon name="check" size={20} /> {me === from ? 'Já paguei, registrar' : me === to ? 'Recebi, registrar' : 'Registrar pagamento'}</Button>
@@ -140,8 +147,10 @@ function TransferRow({ t, currency, me, nameOf, photoOf, onPick }: {
 }
 
 /** "Quitar contas" do squad: os pagamentos que zeram todo mundo (simplificados se o squad simplifica). */
-export function GroupSettleSheet({ groupId, balances, simplify, nameOf, photoOf, onClose }: {
-  groupId: string; balances: Balances; simplify: boolean; nameOf: (id: string) => string; photoOf: (id: string) => string; onClose: () => void;
+export function GroupSettleSheet({ groupId, balances, simplify, nameOf, photoOf, date, period = '', onClose }: {
+  groupId: string; balances: Balances; simplify: boolean; nameOf: (id: string) => string; photoOf: (id: string) => string;
+  /** Data sugerida para os pagamentos; `period` (ex.: "novembro de 2026"): os saldos são só desse mês */
+  date?: DayKey; period?: string; onClose: () => void;
 }) {
   const { user } = useSession();
   const me = user!.uid;
@@ -156,12 +165,13 @@ export function GroupSettleSheet({ groupId, balances, simplify, nameOf, photoOf,
 
   if (pick) {
     return <PaymentSheet groupId={groupId} from={pick.t.from} to={pick.t.to} suggested={pick.t.amount} currency={pick.currency}
-      nameOf={nameOf} photoOf={photoOf} before={balances} simplify={simplify} onClose={() => setPick(null)} onDone={onClose} />;
+      nameOf={nameOf} photoOf={photoOf} before={balances} simplify={simplify} date={date} onClose={() => setPick(null)} onDone={onClose} />;
   }
   return (
-    <Sheet title="Quitar contas" onClose={onClose}>
+    <Sheet title={period ? `Quitar ${period}` : 'Quitar contas'} onClose={onClose}>
       {byCur.length ? (
         <div className="stack">
+          {period ? <p className="ink-2">Só as contas e os pagamentos com data em {period}.</p> : null}
           <p className="ink-2">{simplify
             ? 'Com as dívidas simplificadas, estes são os pagamentos que zeram o squad, com o menor número de Pix.'
             : 'Cada pessoa acerta o que deve a cada outra. Para menos pagamentos, ligue “Simplificar dívidas” nas configurações.'}</p>
@@ -176,7 +186,7 @@ export function GroupSettleSheet({ groupId, balances, simplify, nameOf, photoOf,
           <p className="muted" style={{ fontSize: 12 }}>Toque num pagamento para pagar com Pix ou registrar. Pode ser parcial.</p>
         </div>
       ) : (
-        <p className="ink-2">Ninguém deve nada a ninguém neste squad. Amizade blindada. ✨</p>
+        <p className="ink-2">Ninguém deve nada a ninguém {period ? `em ${period}` : 'neste squad'}. Amizade blindada. ✨</p>
       )}
     </Sheet>
   );

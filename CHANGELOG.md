@@ -4,6 +4,15 @@ O GagSplit segue [versionamento semântico](https://semver.org/lang/pt-BR/): o n
 o último com correção ou ajuste que não muda o uso do app. Cada versão publicada tem a tag `release_X.Y.Z` no commit
 de merge da pull request correspondente. As versões até a 1.5.0 foram marcadas depois, a partir das PRs.
 
+## 1.6.0 · 14/12/2026
+
+- Squad: o filtro Mês | Tudo fica no topo e vale também para o saldo ("Você deve em novembro…"), a aba Saldos e "Quitar contas".
+  No mês, contam só as contas e pagamentos com data nele, para acertar um mês fechado mesmo com contas do mês seguinte já lançadas.
+  O saldo total do squad aparece embaixo quando é diferente.
+- "Registrar pagamento" tem a data do pagamento. Ao quitar um mês que já passou, ela vem com o último dia dele.
+- Campo de valor estilo maquininha também em "quem pagou" (mais de uma pessoa), na divisão por valor e por ajuste
+  (o "-" troca o sinal) e nos itens da divisão por itens.
+
 ## 1.5.2 · 14/12/2026
 
 - Dependências: React Router 8 (#19) e versões novas das GitHub Actions do CI (#17).
