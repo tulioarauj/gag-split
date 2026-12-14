@@ -4,7 +4,11 @@ O GagSplit segue [versionamento semântico](https://semver.org/lang/pt-BR/): o n
 o último com correção ou ajuste que não muda o uso do app. Cada versão publicada tem a tag `release_X.Y.Z` no commit
 de merge da pull request correspondente. As versões até a 1.5.0 foram marcadas depois, a partir das PRs.
 
-## 1.6.0 · 14/12/2026
+## 1.6.1 · 14/12/2026
+
+- Perfil: o @nick aparece junto com o resto (antes piscava ao abrir, porque era buscado depois) e acompanha as mudanças na hora.
+
+## 1.6.0 · 14/12/2026 (#22)
 
 - Squad: o filtro Mês | Tudo fica no topo e vale também para o saldo ("Você deve em novembro…"), a aba Saldos e "Quitar contas".
   No mês, contam só as contas e pagamentos com data nele, para acertar um mês fechado mesmo com contas do mês seguinte já lançadas.

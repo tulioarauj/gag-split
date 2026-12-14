@@ -1,9 +1,12 @@
 // Perfil: dados, @nick, busca por nome, chave Pix, preferências, segurança, seus dados (LGPD) e sair.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CURRENCIES, DELETED_NAME, formatPixKey, NICK_MAX, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
+import { doc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { useSession } from '../state/session';
+import { useLiveDoc } from '../state/live';
 import {
-  accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, readProfile, saveName, saveNick, savePix, savePrefs,
+  accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, saveName, saveNick, savePix, savePrefs,
   sendReset, setSearchable, type PublicProfile,
 } from '../lib/account';
 import { authMsg, checkNewPassword, CONFIRM_WORD, confirmOk, isCancel } from '../lib/authCopy';
@@ -29,10 +32,10 @@ export function ProfilePage() {
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetKind>('');
   const [exporting, setExporting] = useState(false);
-  const [pub, setPub] = useState<PublicProfile | null>(null);
   const uid = user?.uid;
-  const loadPub = () => { if (uid) void readProfile(uid).then(setPub).catch(() => undefined); };
-  useEffect(loadPub, [uid, data?.name]);
+  // Perfil público (@nick, aparecer na busca) ao vivo: sai do cache do aparelho na hora, sem o @nick piscar ao abrir,
+  // e acompanha as mudanças (trocar o @nick, ligar a busca) sem ler de novo
+  const pub = useLiveDoc<PublicProfile>(uid ? doc(db, 'profiles', uid) : null, 'pub:' + uid).data;
 
   // Link direto para a chave Pix (/perfil#pix, vindo do Início)
   useEffect(() => { if (location.hash === '#pix') setSheet('pix'); if (location.hash === '#nick') setSheet('nick'); }, []);
@@ -102,8 +105,7 @@ export function ProfilePage() {
           </Field>
           <Switch label="Aparecer na busca por nome" hint="Deixa as pessoas te acharem pelo nome ou @nick. Desligado, só te acham pelo e-mail exato ou pelo seu link."
             checked={pub?.searchable ?? true} onChange={v => {
-              setPub(p => (p ? { ...p, searchable: v } : p));
-              setSearchable(user, data, v).catch(() => { toast('Não foi possível salvar. Verifique a conexão.', 'error'); loadPub(); });
+              setSearchable(user, data, v).catch(() => toast('Não foi possível salvar. Verifique a conexão.', 'error'));
             }} />
           <PushSwitch />
           <Switch label="Menos animações" hint="Desliga confetes e transições (o sistema também pode pedir isso)."
@@ -169,7 +171,7 @@ export function ProfilePage() {
 
       {sheet === 'photo' ? <PhotoSheet onClose={close} /> : null}
       {sheet === 'name' ? <NameSheet onClose={close} /> : null}
-      {sheet === 'nick' ? <NickSheet current={pub?.nick ?? ''} onClose={() => { close(); loadPub(); }} /> : null}
+      {sheet === 'nick' ? <NickSheet current={pub?.nick ?? ''} onClose={close} /> : null}
       {sheet === 'pix' ? <PixSheet onClose={close} /> : null}
       {sheet === 'password' ? <PasswordSheet onClose={close} /> : null}
       {sheet === 'delete' ? <DeleteSheet onClose={close} /> : null}
