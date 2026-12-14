@@ -1,12 +1,11 @@
 // Início: saldos reais (vindos de pairBalances, calculados no servidor), quem tem pendência,
 // squads e as últimas despesas. Sem nada inventado: vazio quando ainda não há lançamentos.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { collection, limit, orderBy, query, where } from 'firebase/firestore';
 import { formatPixKey, type ExpenseDoc } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { myRecurrences } from '../lib/recurrences';
-import { readProfile } from '../lib/account';
 import { RecurrencesCard } from '../components/Recurrences';
 import type { Expense } from '../lib/expenses';
 import { useSession } from '../state/session';
@@ -157,9 +156,8 @@ export function HomePage() {
 /** Uma vez por conta neste aparelho: mostra o @nick automático e oferece trocar agora (ou depois, no Perfil). */
 function NickHello({ uid }: { uid: string }) {
   const key = 'gs.nickHello.' + uid;
-  const [nick, setNick] = useState<string | null>(null);
+  const nick = useSession().pub?.nick ?? null;
   const [gone, setGone] = useState(() => localStorage.getItem(key) === '1');
-  useEffect(() => { if (!gone) void readProfile(uid).then(p => setNick(p?.nick ?? null)).catch(() => undefined); }, [uid, gone]);
   if (gone || !nick) return null;
   const done = () => { localStorage.setItem(key, '1'); setGone(true); };
   return (

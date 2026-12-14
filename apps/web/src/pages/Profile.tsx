@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CURRENCIES, DELETED_NAME, formatPixKey, NICK_MAX, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
 import { useSession } from '../state/session';
 import {
-  accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, readProfile, saveName, saveNick, savePix, savePrefs,
-  sendReset, setSearchable, type PublicProfile,
+  accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, saveName, saveNick, savePix, savePrefs,
+  sendReset, setSearchable,
 } from '../lib/account';
 import { authMsg, checkNewPassword, CONFIRM_WORD, confirmOk, isCancel } from '../lib/authCopy';
 import { Avatar, Button, Field, Sheet, Spinner, Switch, TextInput } from '../components/ui';
@@ -25,19 +25,16 @@ const CURRENCY_NAMES: Record<string, string> = {
 };
 
 export function ProfilePage() {
-  const { user, data, prefs } = useSession();
+  const { user, data, pub, prefs } = useSession();
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetKind>('');
   const [exporting, setExporting] = useState(false);
-  const [pub, setPub] = useState<PublicProfile | null>(null);
-  const uid = user?.uid;
-  const loadPub = () => { if (uid) void readProfile(uid).then(setPub).catch(() => undefined); };
-  useEffect(loadPub, [uid, data?.name]);
 
   // Link direto para a chave Pix (/perfil#pix, vindo do Início)
   useEffect(() => { if (location.hash === '#pix') setSheet('pix'); if (location.hash === '#nick') setSheet('nick'); }, []);
 
-  if (!user || !data) return <Spinner />;
+  // O perfil público (@nick) vem com a sessão: espera junto, para a tela abrir inteira
+  if (!user || !data || pub === undefined) return <Spinner />;
   const kind = accountKind(user);
   const close = () => setSheet('');
 
@@ -102,8 +99,7 @@ export function ProfilePage() {
           </Field>
           <Switch label="Aparecer na busca por nome" hint="Deixa as pessoas te acharem pelo nome ou @nick. Desligado, só te acham pelo e-mail exato ou pelo seu link."
             checked={pub?.searchable ?? true} onChange={v => {
-              setPub(p => (p ? { ...p, searchable: v } : p));
-              setSearchable(user, data, v).catch(() => { toast('Não foi possível salvar. Verifique a conexão.', 'error'); loadPub(); });
+              setSearchable(user, data, v).catch(() => toast('Não foi possível salvar. Verifique a conexão.', 'error'));
             }} />
           <PushSwitch />
           <Switch label="Menos animações" hint="Desliga confetes e transições (o sistema também pode pedir isso)."
@@ -169,7 +165,7 @@ export function ProfilePage() {
 
       {sheet === 'photo' ? <PhotoSheet onClose={close} /> : null}
       {sheet === 'name' ? <NameSheet onClose={close} /> : null}
-      {sheet === 'nick' ? <NickSheet current={pub?.nick ?? ''} onClose={() => { close(); loadPub(); }} /> : null}
+      {sheet === 'nick' ? <NickSheet current={pub?.nick ?? ''} onClose={close} /> : null}
       {sheet === 'pix' ? <PixSheet onClose={close} /> : null}
       {sheet === 'password' ? <PasswordSheet onClose={close} /> : null}
       {sheet === 'delete' ? <DeleteSheet onClose={close} /> : null}
