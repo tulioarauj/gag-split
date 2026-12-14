@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPayment, computeShares, crc16, expenseEffect, pairTransfers, pixPayload, pixText, settlementEffect,
-  simplifyDebts, suggestTransfers, validateExpense, addEffect, groupSettled, groupView, personSettled, type Effect, type SplitSpec,
+  simplifyDebts, suggestTransfers, validateExpense, addEffect, balancesOf, groupSettled, groupView, personSettled, type Effect, type SplitSpec,
 } from '../src';
 
 const eq = (ids: string[]): SplitSpec => ({ mode: 'equal', entries: ids.map(id => ({ id, value: 1 })) });
@@ -115,4 +115,20 @@ describe('visão do squad', () => {
     expect(personSettled({ BRL: e }, 'a', true)).toBe(true);
     expect(personSettled({ BRL: e }, 'a', false)).toBe(false);
   });
+});
+
+describe('balancesOf (saldo de um período)', () => {
+  const exp = (payer: string, amount: number, ids: string[], extra: { status?: string; deleted?: boolean } = {}) => {
+    const r = computeShares(amount, eq(ids));
+    if (!r.ok) throw new Error(r.error);
+    return { currency: 'BRL', payers: [{ id: payer, amount }], shares: r.shares, status: 'posted', ...extra };
+  };
+  it('soma só os lançados e zera com o pagamento do período', () => {
+    const items = [exp('a', 10000, ['a', 'b']), exp('a', 5000, ['a', 'b'], { deleted: true }), exp('b', 3000, ['a', 'b'], { status: 'pending' })];
+    expect(balancesOf(items).BRL.net).toEqual({ a: 5000, b: -5000 });
+    const p = buildPayment({ groupId: 'g', from: 'b', to: 'a', amount: 5000, currency: 'BRL', date: '2026-11-30' });
+    if (!p.ok) throw new Error(p.error);
+    expect(groupSettled(balancesOf([...items, { ...p.value, status: 'posted' }]), false)).toBe(true);
+  });
+  it('lista vazia dá saldo vazio', () => expect(balancesOf([])).toEqual({}));
 });

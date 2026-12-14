@@ -15,7 +15,7 @@ import { useSession } from '../state/session';
 import { useData, type Group } from '../state/data';
 import { useLiveDoc } from '../state/live';
 import { Button, Field, Spinner, TextInput, EmptyState } from '../components/ui';
-import { MoneyInput, PeoplePicker, money, type PersonOpt } from '../components/finance';
+import { AmountBox, MoneyInput, PeoplePicker, money, type PersonOpt } from '../components/finance';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
 
@@ -238,8 +238,8 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
             {pool.map(p => (
               <div className="split-row" key={p.id}>
                 <span className="split-row__name">{p.name}</span>
-                <input className="input" inputMode="decimal" placeholder="0,00" aria-label={`Quanto ${p.name} pagou`}
-                  value={payVals[p.id] ?? ''} onChange={x => setPayVals(v => ({ ...v, [p.id]: x.target.value }))} />
+                <AmountBox label={`Quanto ${p.name} pagou`} currency={currency} value={parseAmount(payVals[p.id] ?? '', currency)}
+                  onChange={n => setPayVals(v => ({ ...v, [p.id]: n == null ? '' : toInputValue(n, currency) }))} />
               </div>
             ))}
             <SumLine label="Pago" have={paidSum} want={total} currency={currency} />
@@ -260,10 +260,13 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
                 {ordered.map(p => (
                   <div className="split-row" key={p.id}>
                     <span className="split-row__name">{p.name}</span>
-                    <input className="input" inputMode={mode === 'shares' ? 'numeric' : 'decimal'}
-                      placeholder={mode === 'shares' ? '1' : mode === 'percent' ? '0' : '0,00'}
+                    {mode === 'exact' || mode === 'adjust' ? (
+                      <AmountBox label={`${modeHint(mode)} de ${p.name}`} currency={currency} signed={mode === 'adjust'} value={parseAmount(vals[p.id] ?? '', currency)}
+                        onChange={n => setVals(v => ({ ...v, [p.id]: n == null ? '' : toInputValue(n, currency) }))} />
+                    ) : <input className="input" inputMode={mode === 'shares' ? 'numeric' : 'decimal'}
+                      placeholder={mode === 'shares' ? '1' : '0'}
                       aria-label={`${modeHint(mode)} de ${p.name}`}
-                      value={vals[p.id] ?? ''} onChange={x => setVals(v => ({ ...v, [p.id]: x.target.value }))} />
+                      value={vals[p.id] ?? ''} onChange={x => setVals(v => ({ ...v, [p.id]: x.target.value }))} />}
                   </div>
                 ))}
                 {mode === 'exact' ? <SumLine label="Soma das partes" have={ordered.reduce((a, p) => a + (parseAmount(vals[p.id] ?? '', currency) ?? 0), 0)} want={total} currency={currency} /> : null}
@@ -420,9 +423,8 @@ function ItemsEditor({ items, setItems, extras, setExtras, pool, currency }: {
           <div className="row">
             <input className="input grow" placeholder={`Item ${n + 1}`} aria-label={`Nome do item ${n + 1}`} maxLength={60}
               value={it.name} onChange={x => upd(it.id, { name: x.target.value })} />
-            <input className="input" style={{ width: 120, textAlign: 'right' }} inputMode="decimal" placeholder="0,00" aria-label={`Valor do item ${n + 1}`}
-              defaultValue={it.amount ? toInputValue(it.amount, currency) : ''}
-              onChange={x => upd(it.id, { amount: parseAmount(x.target.value, currency) ?? 0 })} />
+            <AmountBox label={`Valor do item ${n + 1}`} currency={currency} style={{ width: 120 }} value={it.amount || null}
+              onChange={v => upd(it.id, { amount: v ?? 0 })} />
             {items.length > 1 ? (
               <button type="button" className="icon-btn" aria-label={`Remover item ${n + 1}`} onClick={() => setItems(xs => xs.filter(i => i.id !== it.id))}><Icon name="close" size={18} /></button>
             ) : null}

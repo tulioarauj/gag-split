@@ -62,9 +62,12 @@ test('squad, despesa dividida, saldo e pagamento até ficar quite', async ({ bro
   await b.getByRole('button', { name: 'Quitar contas' }).click();
   await b.getByRole('button', { name: /Você paga Ana Souza/ }).click();
   await expect(b.getByLabel('Valor pago')).toHaveValue(/45,00/);
+  // A data do pagamento vem preenchida com hoje e pode ser trocada
+  await expect(b.getByLabel('Data do pagamento')).not.toHaveValue('');
   await b.getByRole('button', { name: 'Já paguei, registrar' }).click();
 
-  await expect(saldoBia).toContainText('Você está em dia neste squad. ✨');
+  // Bia está no mês atual: o saldo do topo é o do mês (a Ana passou para Tudo e vê o do squad)
+  await expect(saldoBia).toContainText(/Você está em dia em \w+ de \d{4}\. ✨/);
   await expect(saldoAna).toContainText('Você está em dia neste squad. ✨');
 
   // A despesa e o pagamento entraram: nada fica pedindo atenção na fila de sincronização

@@ -123,3 +123,13 @@ export function personView(e: Effect, me: string): { id: string; amount: number 
   }
   return out.filter(o => o.amount !== 0);
 }
+
+/**
+ * Saldos de uma lista de registros (por exemplo, os de um mês), somando os efeitos como o servidor faz.
+ * Só contam os lançados: excluídos, pendentes e recusados ficam de fora.
+ */
+export function balancesOf(items: readonly { currency: string; payers: Share[]; shares: Share[]; status?: string; deleted?: boolean }[]): Balances {
+  let b: Balances = {};
+  for (const x of items) if (!x.deleted && x.status === 'posted') b = applyToBalances(b, x.currency, expenseEffect(x.payers, x.shares));
+  return b;
+}

@@ -1,5 +1,5 @@
 // Componentes financeiros: valores, campo de dinheiro, escolha de pessoas, saldos e status de despesa.
-import { useId } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import { digitsToMinor, formatDay, formatMoney, maskAmount } from '@gagsplit/domain';
 import { Avatar } from './ui';
 import { Icon } from './Icon';
@@ -37,6 +37,33 @@ export function MoneyInput({ label, value, currency, onChange, hint, error, auto
       {hint ? <span className="field__hint">{hint}</span> : null}
       {error ? <span className="field__error" role="alert">{error}</span> : null}
     </div>
+  );
+}
+
+/**
+ * O mesmo campo estilo maquininha, compacto e sem rótulo (linhas de divisão, itens, quem pagou).
+ * `signed`: aceita valor negativo (ajustes): um "-" digitado em qualquer ponto troca o sinal.
+ */
+export function AmountBox({ value, currency, onChange, signed, label, style }: {
+  value: number | null; currency: string; onChange: (v: number | null) => void; signed?: boolean; label: string; style?: CSSProperties;
+}) {
+  // Sinal digitado antes dos números (o valor ainda é vazio e não guarda o "-")
+  const [minus, setMinus] = useState(false);
+  const neg = signed && (value != null ? value < 0 : minus);
+  const text = value == null ? (neg ? '-' : '') : maskAmount(value, currency);
+  return (
+    <input className="input" inputMode={signed ? 'text' : 'numeric'} autoComplete="off" aria-label={label} style={{ textAlign: 'right', ...style }}
+      placeholder={maskAmount(0, currency)} value={text}
+      onChange={e => {
+        const raw = e.target.value;
+        // Um "-" novo (ou apagado) troca o sinal; os dígitos continuam entrando pela direita
+        const flip = signed && (raw.split('-').length - 1) % 2 !== (text.startsWith('-') ? 1 : 0);
+        const n = flip ? !neg : neg;
+        const v = digitsToMinor(raw);
+        setMinus(!!n);
+        onChange(v == null ? null : n ? -v : v);
+      }}
+      onFocus={e => { const el = e.currentTarget; requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length)); }} />
   );
 }
 
