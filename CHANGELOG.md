@@ -4,7 +4,12 @@ O GagSplit segue [versionamento semântico](https://semver.org/lang/pt-BR/): o n
 o último com correção ou ajuste que não muda o uso do app. Cada versão publicada tem a tag `release_X.Y.Z` no commit
 de merge da pull request correspondente. As versões até a 1.5.0 foram marcadas depois, a partir das PRs.
 
-## 1.5.1 · 13/12/2026
+## 1.5.2 · 14/12/2026
+
+- Dependências: React Router 8 (#19) e versões novas das GitHub Actions do CI (#17).
+- Dependabot passa a ignorar o TypeScript 7 até o typescript-eslint suportá-lo. Nada muda para quem usa o app.
+
+## 1.5.1 · 13/12/2026 (#16)
 
 - Repositório: ESLint no CI, testes de ponta a ponta em `tests/e2e`, versão do Node fixada (`.nvmrc`), Dependabot,
   este histórico e README atualizado. Nada muda para quem usa o app.

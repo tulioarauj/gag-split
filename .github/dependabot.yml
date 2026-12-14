@@ -9,6 +9,10 @@ updates:
       day: monday
       timezone: America/Sao_Paulo
     open-pull-requests-limit: 5
+    ignore:
+      # O typescript-eslint ainda não aceita o TypeScript 7 (o npm ci falha). Tirar quando aceitar.
+      - dependency-name: typescript
+        versions: ['>=7']
     groups:
       dependencias:
         patterns: ['*']
