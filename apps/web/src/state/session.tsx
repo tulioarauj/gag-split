@@ -1,10 +1,10 @@
-// Sessão: quem está logado e o documento users/{uid} ao vivo (atualiza em todos os aparelhos).
+// Sessão: quem está logado, o documento users/{uid} e o perfil público profiles/{uid} ao vivo (atualizam em todos os aparelhos).
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { cleanPrefs, DEFAULT_PREFS, type Preferences } from '@gagsplit/domain';
 import { auth, db } from '../lib/firebase';
-import { adoptProviderPhoto, applyMotion, ensureNick, ensureUserDocs, finishRedirect, type UserDoc } from '../lib/account';
+import { adoptProviderPhoto, applyMotion, ensureNick, ensureUserDocs, finishRedirect, type PublicProfile, type UserDoc } from '../lib/account';
 
 export type SessionStatus = 'loading' | 'signedOut' | 'unverified' | 'ready';
 
@@ -12,6 +12,8 @@ interface Session {
   status: SessionStatus;
   user: User | null;
   data: UserDoc | null;
+  /** Perfil público (@nick, aparecer na busca): undefined enquanto carrega, null se não existe */
+  pub: PublicProfile | null | undefined;
   prefs: Preferences;
   /** Chamado depois de confirmar o e-mail: reavalia a sessão sem recarregar a página */
   refresh: () => void;
@@ -40,6 +42,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [data, setData] = useState<UserDoc | null>(null);
+  const [pub, setPub] = useState<PublicProfile | null | undefined>(undefined);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -48,6 +51,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return onAuthStateChanged(auth, u => {
       const mine = ++seq;
       setData(null);
+      setPub(undefined);
       void statusFor(u).then(st => { if (mine !== seq) return; setUser(u); setStatus(st); });
     });
   }, []);
@@ -62,12 +66,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         if (!alive) return;
         let nickChecked = false;
-        stop = onSnapshot(doc(db, 'users', user.uid), s => {
+        const offPub = onSnapshot(doc(db, 'profiles', user.uid), s => setPub(s.exists() ? (s.data() as PublicProfile) : null),
+          e => { console.error(e); setPub(null); });
+        const offData = onSnapshot(doc(db, 'users', user.uid), s => {
           const d = s.exists() ? (s.data() as UserDoc) : null;
           setData(d);
           // Contas antigas ganham um @nick e a foto do Google é atualizada (uma vez por sessão; offline tenta na próxima)
           if (d && !nickChecked && navigator.onLine) { nickChecked = true; ensureNick(user, d).then(() => adoptProviderPhoto(d)).catch(e => console.warn('perfil', e)); }
         }, e => console.error(e));
+        stop = () => { offPub(); offData(); };
       });
     return () => { alive = false; stop(); };
   }, [status, user, tick]);
@@ -76,12 +83,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => applyMotion(prefs.reducedMotion), [prefs.reducedMotion]);
 
   const value = useMemo<Session>(() => ({
-    status, user, data, prefs,
+    status, user, data, pub, prefs,
     refresh: () => {
       const u = auth.currentUser;
       void statusFor(u).then(st => { setUser(u); setStatus(st); setTick(t => t + 1); });
     },
-  }), [status, user, data, prefs]);
+  }), [status, user, data, pub, prefs]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

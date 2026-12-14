@@ -6,7 +6,8 @@ de merge da pull request correspondente. As versões até a 1.5.0 foram marcadas
 
 ## 1.6.1 · 14/12/2026
 
-- Perfil: o @nick aparece junto com o resto (antes piscava ao abrir, porque era buscado depois) e acompanha as mudanças na hora.
+- Perfil: o @nick vem com a sessão, junto com o nome, e a tela abre inteira (antes ele era buscado ao abrir e aparecia depois).
+  Acompanha as mudanças na hora; o aviso do @nick no Início usa o mesmo.
 
 ## 1.6.0 · 14/12/2026 (#22)
 

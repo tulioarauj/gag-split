@@ -1,13 +1,10 @@
 // Perfil: dados, @nick, busca por nome, chave Pix, preferências, segurança, seus dados (LGPD) e sair.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CURRENCIES, DELETED_NAME, formatPixKey, NICK_MAX, PIX_TYPES, type PixKeyType } from '@gagsplit/domain';
-import { doc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
 import { useSession } from '../state/session';
-import { useLiveDoc } from '../state/live';
 import {
   accountKind, changePassword, deleteAccount, downloadJson, exportData, logout, saveName, saveNick, savePix, savePrefs,
-  sendReset, setSearchable, type PublicProfile,
+  sendReset, setSearchable,
 } from '../lib/account';
 import { authMsg, checkNewPassword, CONFIRM_WORD, confirmOk, isCancel } from '../lib/authCopy';
 import { Avatar, Button, Field, Sheet, Spinner, Switch, TextInput } from '../components/ui';
@@ -28,19 +25,16 @@ const CURRENCY_NAMES: Record<string, string> = {
 };
 
 export function ProfilePage() {
-  const { user, data, prefs } = useSession();
+  const { user, data, pub, prefs } = useSession();
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetKind>('');
   const [exporting, setExporting] = useState(false);
-  const uid = user?.uid;
-  // Perfil público (@nick, aparecer na busca) ao vivo: sai do cache do aparelho na hora, sem o @nick piscar ao abrir,
-  // e acompanha as mudanças (trocar o @nick, ligar a busca) sem ler de novo
-  const pub = useLiveDoc<PublicProfile>(uid ? doc(db, 'profiles', uid) : null, 'pub:' + uid).data;
 
   // Link direto para a chave Pix (/perfil#pix, vindo do Início)
   useEffect(() => { if (location.hash === '#pix') setSheet('pix'); if (location.hash === '#nick') setSheet('nick'); }, []);
 
-  if (!user || !data) return <Spinner />;
+  // O perfil público (@nick) vem com a sessão: espera junto, para a tela abrir inteira
+  if (!user || !data || pub === undefined) return <Spinner />;
   const kind = accountKind(user);
   const close = () => setSheet('');
 
