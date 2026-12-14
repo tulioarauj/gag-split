@@ -72,7 +72,7 @@ export function formatMoney(minor: number, currency: CurrencyCode = DEFAULT_CURR
   // Divide por string para não depender de ponto flutuante em valores grandes
   const neg = minor < 0, abs = String(Math.abs(minor)).padStart(d + 1, '0');
   const asNumber = Number(d ? abs.slice(0, -d) + '.' + abs.slice(-d) : abs);
-  return nf(currency, locale).format(neg ? -asNumber : asNumber).replace(/ | /g, ' ');
+  return nf(currency, locale).format(neg ? -asNumber : asNumber).replace(/\u00a0|\u202f/g, ' ');
 }
 
 /** Valor para um campo de texto editável: 123456 -> "1234,56" (sem símbolo nem milhar). */

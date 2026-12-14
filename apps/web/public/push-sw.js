@@ -4,7 +4,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', event => {
-  let msg = {};
+  let msg;
   try { msg = event.data ? event.data.json() : {}; } catch { msg = {}; }
   const d = msg.data || msg;
   const title = d.title || 'GagSplit';

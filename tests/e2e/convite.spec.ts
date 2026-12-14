@@ -32,6 +32,8 @@ test('pessoa nova entra no squad pelo link de convite', async ({ browser }) => {
 
   // Depois de confirmar, o app abre o convite que estava aberto
   await r.getByRole('button', { name: 'Entrar no squad' }).click();
+  // A tela do convite também tem o nome do squad como título: espera de fato a página do squad
+  await expect(r).toHaveURL(/\/squads\//);
   await expect(r.getByRole('heading', { name: 'Réveillon' })).toBeVisible();
   await expect(r.getByText('Squad não encontrado.')).toHaveCount(0);
   await ctx.close();
@@ -71,6 +73,8 @@ test('confirmou o e-mail e recarregou no meio: o app renova o token e o convite 
   });
   await r.reload();
   await r.getByRole('button', { name: 'Entrar no squad' }).click();
+  // A tela do convite também tem o nome do squad como título: espera de fato a página do squad
+  await expect(r).toHaveURL(/\/squads\//);
   await expect(r.getByRole('heading', { name: 'Carnaval' })).toBeVisible();
   await ctx.close();
 });
@@ -105,6 +109,8 @@ test('confirmou o e-mail em outra aba e abriu o app pelo início: volta ao convi
   const w2 = await ctx.newPage();
   await w2.goto('/');
   await w2.getByRole('button', { name: 'Entrar no squad' }).click();
+  // A tela do convite também tem o nome do squad como título: espera de fato a página do squad
+  await expect(w2).toHaveURL(/\/squads\//);
   await expect(w2.getByRole('heading', { name: 'Réveillon' })).toBeVisible();
   await ctx.close();
 
