@@ -72,6 +72,7 @@
 .debt-line { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-5); border-top: 1px solid var(--line); font-size: var(--fs-sm); }
 .debt-line:first-child { border-top: 0; }
 .debt-line b { font-weight: var(--fw-semibold); }
+.debt-line--pair b { white-space: nowrap; }
 
 /* ---------- Acertos (Fase 3) ---------- */
 .list-item--mine { background: rgba(106, 13, 173, .14); }

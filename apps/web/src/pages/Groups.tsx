@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query, where } from 'firebase/firestore';
 import {
-  balancesOf, CURRENCIES, dayKeyOf, GROUP_TYPES, groupTable, groupView, shiftMonth, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
+  balancesOf, CURRENCIES, dayKeyOf, GROUP_TYPES, groupTable, groupView, shiftMonth, personSettled, personView, shortName, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { addGhost, addMember, callError, claimLink, createClaimInvite, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
@@ -362,7 +362,7 @@ function GroupBalances({ balances, simplify, nameOf, photoOf }: { balances: Bala
               {Object.entries(e.pairs).map(([k, v]) => {
                 const [x, y] = splitPairKey(k);
                 const [debtor, creditor, amt] = v > 0 ? [y, x, v] : [x, y, -v];
-                return <div className="debt-line" key={k}><b>{nameOf(debtor)}</b> deve <b>{money(amt, c)}</b> a <b>{nameOf(creditor)}</b></div>;
+                return <div className="debt-line debt-line--pair" key={k}><b title={nameOf(debtor)}>{shortName(nameOf(debtor))}</b> deve <b>{money(amt, c)}</b> a <b title={nameOf(creditor)}>{shortName(nameOf(creditor))}</b></div>;
               })}
             </div>
           </div>
