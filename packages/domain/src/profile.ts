@@ -162,3 +162,16 @@ export function avatarPath(photo: string, uid: string): string | null {
   const rest = path.slice(`avatars/${uid}/`.length);
   return path.startsWith(`avatars/${uid}/`) && /^[A-Za-z0-9]{20}\.(?:jpg|png|webp)$/.test(rest) ? path : null;
 }
+
+// Partículas que não contam como sobrenome ("Maria da Silva" vira "Maria S.").
+const NAME_PARTICLES = new Set(['da', 'das', 'de', 'do', 'dos', 'e', 'del', 'della', 'di', 'du', 'van', 'von', 'la', 'le']);
+
+/** Nome curto para listas apertadas: primeiro nome + inicial do primeiro sobrenome ("Tulio Araujo" → "Tulio A."). */
+export function shortName(full: string): string {
+  const parts = cleanName(full).split(' ').filter(Boolean);
+  if (parts.length < 2) return parts[0] ?? '';
+  const surname = parts.slice(1).find(p => !NAME_PARTICLES.has(p.toLowerCase()) && /\p{L}/u.test(p));
+  if (!surname) return parts[0];
+  const initial = [...surname].find(ch => /\p{L}/u.test(ch))!;
+  return `${parts[0]} ${initial.toLocaleUpperCase('pt-BR')}.`;
+}

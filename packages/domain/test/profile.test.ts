@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avatarPath, cleanName, cleanPhoto, cleanPrefs, formatPixKey, googlePhotoLarge, isGooglePhoto, normalizePixKey } from '../src/profile';
+import { avatarPath, cleanName, cleanPhoto, cleanPrefs, formatPixKey, googlePhotoLarge, isGooglePhoto, normalizePixKey, shortName } from '../src/profile';
 import { dayKeyOf, formatDay, isDayKey, parseDay } from '../src/dates';
 
 describe('chave Pix', () => {
@@ -76,5 +76,24 @@ describe('foto de perfil', () => {
     expect(avatarPath(url('avatars/ana/../bia/AbCdEfGhIjKlMnOpQrSt.jpg'), 'ana')).toBeNull();
     expect(avatarPath(url('receipts/e1/AbCdEfGhIjKlMnOpQrSt.jpg'), 'ana')).toBeNull();
     expect(avatarPath('https://lh3.googleusercontent.com/a/x=s96-c', 'ana')).toBeNull();
+  });
+});
+
+describe('nome curto', () => {
+  it('usa primeiro nome + inicial do primeiro sobrenome', () => {
+    expect(shortName('Gustavo Vidal')).toBe('Gustavo V.');
+    expect(shortName('Iago Dantas')).toBe('Iago D.');
+    expect(shortName('  Tulio   Araujo  Neto ')).toBe('Tulio A.');
+  });
+  it('pula partículas e mantém nome único', () => {
+    expect(shortName('Maria da Silva')).toBe('Maria S.');
+    expect(shortName('João dos Santos')).toBe('João S.');
+    expect(shortName('Você')).toBe('Você');
+    expect(shortName('Ana de')).toBe('Ana');
+    expect(shortName('')).toBe('');
+  });
+  it('acentos e minúsculas', () => {
+    expect(shortName('thalita gonçalves')).toBe('thalita G.');
+    expect(shortName('Lia Ávila')).toBe('Lia Á.');
   });
 });
