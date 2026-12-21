@@ -36,7 +36,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "firebase-tools": "^15.39.0",
+    "firebase-tools": "^16.0.1",
     "globals": "^17.15.0",
     "playwright-core": "^1.66.0",
     "sharp": "^0.35.6",
