@@ -38,3 +38,38 @@ export function toCsv(t: Table): string {
   };
   return '\uFEFF' + [t.header, ...t.rows].map(r => r.map(q).join(';')).join('\r\n') + '\r\n';
 }
+
+/**
+ * Planilha de um squad: uma linha por despesa ou pagamento e uma coluna por pessoa com o saldo dela
+ * naquela conta (quanto pagou menos a parte dela; positivo = tem a receber). No fim, uma linha de saldo
+ * por moeda. Contas excluídas e recusadas ficam de fora, porque não contam no saldo.
+ * Colunas: quem está no squad agora, mais quem saiu e aparece em alguma conta (com "(saiu)" no nome).
+ * Quem saiu sem conta lançada, e o lugar sem conta que alguém assumiu, não ganham coluna.
+ */
+export function groupTable(items: ReportExpense[], people: { id: string; name: string; active: boolean }[]): Table {
+  const live = items.filter(e => !e.deleted && e.status !== 'rejected');
+  const seen = new Set(live.flatMap(e => [...e.payers, ...e.shares].map(s => s.id)));
+  const ids = people.filter(p => p.active).map(p => p.id);
+  for (const id of seen) if (!ids.includes(id)) ids.push(id);
+  const nameOf = (id: string) => {
+    const p = people.find(x => x.id === id);
+    return !p ? 'Pessoa que saiu' : p.active ? p.name : `${p.name} (saiu)`;
+  };
+  const header = ['Data', 'Descrição', 'Tipo', 'Categoria', 'Moeda', 'Valor total', 'Quem pagou', ...ids.map(nameOf), 'Observações'];
+  const net = (e: ReportExpense, id: string) => (e.payers.find(p => p.id === id)?.amount ?? 0) - (e.shares.find(s => s.id === id)?.amount ?? 0);
+  const rows: Cell[][] = live.map(e => {
+    const isPay = e.kind === 'payment';
+    return [
+      e.date, isPay ? `Pagamento: ${nameOf(e.payers[0]?.id ?? '')} → ${nameOf(e.shares[0]?.id ?? '')}` : e.description,
+      isPay ? 'Pagamento' : 'Despesa', isPay ? '' : categoryOf(e.category).label, e.currency,
+      toUnits(e.amount, e.currency), e.payers.map(p => nameOf(p.id)).join(', '),
+      ...ids.map(id => toUnits(net(e, id), e.currency)), e.notes ?? '',
+    ];
+  });
+  // Saldo somado em centavos inteiros, por moeda
+  for (const c of [...new Set(live.map(e => e.currency))].sort()) {
+    const sum = ids.map(id => live.filter(e => e.currency === c).reduce((a, e) => a + net(e, id), 0));
+    rows.push(['', 'Saldo', '', '', c, '', '', ...sum.map(v => toUnits(v, c)), '']);
+  }
+  return { header, rows };
+}

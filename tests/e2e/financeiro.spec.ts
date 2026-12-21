@@ -51,6 +51,16 @@ test('squad, despesa dividida, saldo e pagamento até ficar quite', async ({ bro
   await expect(a.locator('.kpi').first()).toContainText(/Gasto do squad\s*R\$\s?90,00/);
   await expect(a.getByText('Jantar')).toBeVisible();
 
+  // Aba Saldos: exporta as contas do squad em CSV, com uma coluna por pessoa e o saldo no fim
+  await a.getByRole('tab', { name: 'Saldos' }).click();
+  const [csv] = await Promise.all([a.waitForEvent('download'), a.getByRole('button', { name: 'Exportar todas as contas (CSV)' }).click()]);
+  expect(csv.suggestedFilename()).toBe('gagsplit-viagem-tudo.csv');
+  const lines = (await import('node:fs')).readFileSync(await csv.path(), 'utf8').replace('﻿', '').trim().split('\r\n');
+  expect(lines[0]).toBe('Data;Descrição;Tipo;Categoria;Moeda;Valor total;Quem pagou;Ana Souza;Bia Lima;Observações');
+  expect(lines[1]).toMatch(/;Jantar;Despesa;.*;BRL;90;Ana Souza;45;-45;$/);
+  expect(lines[2]).toBe(';Saldo;;;BRL;;;45;-45;');
+  await a.getByRole('tab', { name: 'Despesas' }).click();
+
   // Bia vê a dívida no squad e registra o pagamento
   const b = bia.page;
   await b.reload();
