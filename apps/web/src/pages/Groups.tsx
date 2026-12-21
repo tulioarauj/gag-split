@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query, where } from 'firebase/firestore';
 import {
-  balancesOf, CURRENCIES, dayKeyOf, GROUP_TYPES, groupView, shiftMonth, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
+  balancesOf, CURRENCIES, dayKeyOf, GROUP_TYPES, groupTable, groupView, shiftMonth, personSettled, personView, splitPairKey, type Balances, type ExpenseDoc, type GroupDoc, type GroupType,
 } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { addGhost, addMember, callError, claimLink, createClaimInvite, createGroup, createInvite, deleteGroup, groupInviteLink, leaveGroup, removeMember, updateGroup } from '../lib/groups';
@@ -20,6 +20,7 @@ import { GroupSettleSheet } from '../components/settle';
 import { RecurrencesCard } from '../components/Recurrences';
 import { squadRecurrences } from '../lib/recurrences';
 import { Icon } from '../components/Icon';
+import { ExportButtons } from '../components/ExportButtons';
 import { useToast } from '../components/Toasts';
 
 const emojiOf = (t: GroupType) => GROUP_TYPES.find(x => x.id === t)?.emoji ?? '✨';
@@ -228,7 +229,23 @@ export function GroupDetailPage() {
         )
       ) : null}
 
-      {tab === 'saldos' ? <GroupBalances balances={shown} simplify={g.simplify} nameOf={name} photoOf={photoOf} /> : null}
+      {tab === 'saldos' ? (
+        <>
+          <GroupBalances balances={shown} simplify={g.simplify} nameOf={name} photoOf={photoOf} />
+          {!exps.loading && list.some(e => !e.deleted && e.status !== 'rejected') ? (
+            <div className="stack" style={{ gap: 'var(--s-1)' }}>
+              <ExportButtons full label={mode === 'mes' ? 'Exportar contas do mês (CSV)' : 'Exportar todas as contas (CSV)'}
+                base={`gagsplit-${fileSlug(g.name)}-${mode === 'mes' ? month : 'tudo'}`}
+                table={() => groupTable([...list].sort((a, b) => a.date.localeCompare(b.date)),
+                  Object.entries(g.members).map(([id, m]) => ({ id, name: id === uid ? mine.name : m.name, active: m.active }))
+                    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')))} />
+              <p className="muted" style={{ textAlign: 'center', fontSize: 'var(--fs-xs)' }}>
+                {mode === 'mes' ? `Todas as contas e pagamentos de ${monthName}` : 'Todas as contas e pagamentos do squad'}, com o saldo de cada pessoa.
+              </p>
+            </div>
+          ) : null}
+        </>
+      ) : null}
 
       {tab === 'membros' ? (
         <div className="stack">
@@ -511,3 +528,6 @@ function SettingsSheet({ group, onClose }: { group: Group; onClose: () => void }
     </Sheet>
   );
 }
+
+/** Nome do squad para o arquivo: sem acento, espaço nem símbolo ("Viagem à Bahia 🌴" -> "viagem-a-bahia"). */
+const fileSlug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'squad';

@@ -1,6 +1,6 @@
 {
   "name": "gagsplit",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "private": true,
   "description": "GagSplit: PWA para dividir e acertar despesas compartilhadas. Dívida paga. Diva plena.",
   "license": "UNLICENSED",
@@ -31,7 +31,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@firebase/rules-unit-testing": "^6.0.0",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
@@ -41,7 +41,7 @@
     "playwright-core": "^1.66.0",
     "sharp": "^0.35.6",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
   }
 }
