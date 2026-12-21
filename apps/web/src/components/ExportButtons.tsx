@@ -4,8 +4,8 @@ import { downloadCsv } from '../lib/exportFile';
 import { Button } from './ui';
 import { Icon } from './Icon';
 
-export function ExportButtons({ table, base, label = 'Exportar CSV' }: { table: () => Table; base: string; label?: string }) {
+export function ExportButtons({ table, base, label = 'Exportar CSV', full = false }: { table: () => Table; base: string; label?: string; full?: boolean }) {
   return (
-    <Button size="sm" inline onClick={() => downloadCsv(table(), base)}><Icon name="download" size={18} /> {label}</Button>
+    <Button size={full ? undefined : 'sm'} inline={!full} onClick={() => downloadCsv(table(), base)}><Icon name="download" size={18} /> {label}</Button>
   );
 }
