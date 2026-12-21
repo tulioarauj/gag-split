@@ -47,8 +47,8 @@ CHANGELOG.md           Histórico de versões
 
 ## Desenvolvimento
 
-Requisitos: Node.js 22 (veja `.nvmrc`) e, para os emuladores e os testes das regras, **Java 21** (por exemplo,
-`winget install EclipseAdoptium.Temurin.21.JDK`). O Firebase CLI vem como dependência do projeto (`npx firebase`).
+Requisitos: Node.js 22 (veja `.nvmrc`) e, para os emuladores e os testes das regras, **Java 25**, que o firebase-tools 16 exige (por exemplo,
+`winget install EclipseAdoptium.Temurin.25.JDK`). O Firebase CLI vem como dependência do projeto (`npx firebase`).
 
 ```
 npm install
