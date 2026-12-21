@@ -73,13 +73,15 @@ cp apps/web/.env.example apps/web/.env.local   # preencha com a configuração d
 **Sem `.env.local`** (ou com `VITE_USE_EMULATORS=1`), o app usa os emuladores locais: rode
 `npx firebase emulators:start --project demo-gagsplit` em outro terminal.
 
-**Fluxo:** desenvolva numa branch `dev_*`, abra um pull request para `main` e publique depois do merge.
+**Fluxo:** desenvolva numa branch `dev_*`, abra um pull request para `main` e publique depois do merge pelo
+workflow **Deploy** (Actions › Deploy › Run workflow; marque Functions, regras ou índices quando mudarem). Ele publica
+o site da `main` e cria a tag `release_X.Y.Z`. `npm run deploy` e `deploy:all` continuam valendo para publicar daqui.
 O GitHub Actions roda tipos, lint, testes, regras, build e os testes de ponta a ponta em cada pull request
 e de novo na `main` depois do merge. O Dependabot abre, às segundas, PRs com as atualizações de dependências.
 
 **Versões:** a versão fica em `package.json` e `apps/web/package.json` (um teste confere que são iguais) e aparece
 no rodapé do Perfil. A cada PR que vai para produção: suba a versão (recurso novo: `1.x.0`; correção: `1.x.y`),
-registre no [CHANGELOG](CHANGELOG.md), publique depois do merge e marque o commit de merge com a tag `release_X.Y.Z`.
+registre no [CHANGELOG](CHANGELOG.md) e publique depois do merge (o workflow Deploy cria a tag `release_X.Y.Z`).
 
 ## Configuração do Firebase (já feita no projeto `gag-split`)
 
@@ -87,11 +89,16 @@ registre no [CHANGELOG](CHANGELOG.md), publique depois do merge e marque o commi
    ligada). Contas por e-mail só entram depois de confirmar o e-mail; as regras exigem `email_verified`.
 2. **Firestore:** banco `(default)` em `southamerica-east1`, modo de produção. Publique as regras com
    `npm run deploy:all` (ou `npx firebase deploy --only firestore`).
-3. **App web:** "GagSplit Web". A configuração vai em `apps/web/.env.local` (não é segredo: a segurança vem das regras).
+3. **App web:** "GagSplit Web". A configuração de produção está em `apps/web/.env.production` (não é segredo: a segurança
+   vem das regras); um `apps/web/.env.local` tem prioridade sobre ela.
 4. **Plano Blaze** com alerta de orçamento (necessário a partir da Fase 2 para Cloud Functions e Storage).
 5. **Cloud Functions (IAM):** a conta de serviço `206672281246-compute@developer.gserviceaccount.com` precisa dos papéis
    *Cloud Build Service Account* (para publicar) e *Cloud Datastore User* (para ler e gravar no Firestore).
    Imagens de build com mais de 1 dia são apagadas automaticamente (política de limpeza do Artifact Registry).
+6. **Deploy pelo GitHub (Workload Identity Federation):** conta de serviço `github-deploy@gag-split.iam.gserviceaccount.com`
+   com os papéis *Administrador do Firebase*, *Usuário da conta de serviço*, *Consumidor do Service Usage* e
+   *Administrador de índices do Cloud Datastore*; pool `github` com o provedor `gag-split`, que só aceita
+   `tulioarauj/gag-split` na `main`. Nenhuma chave guardada no GitHub.
 
 ## Design system
 
