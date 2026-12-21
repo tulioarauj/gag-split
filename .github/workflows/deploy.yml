@@ -1,0 +1,80 @@
+name: Deploy
+
+# Roda à mão (Actions › Deploy › Run workflow, também pelo app do GitHub no celular), só na main.
+# Publica o site da main em gag-split.web.app e, se marcado, as Functions, as regras e os índices.
+# No fim cria a tag release_X.Y.Z com a versão do package.json (se ainda não existir).
+# Login no Google sem chave (Workload Identity Federation): o GitHub prova que é este repositório, na main,
+# e o Google deixa agir como a conta de serviço github-deploy@gag-split (Administrador do Firebase,
+# Usuário da conta de serviço, Consumidor do Service Usage e Administrador de índices do Datastore).
+# Nada a guardar em Secrets. O pool "github" e o provedor "gag-split" só aceitam tulioarauj/gag-split na main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: 'Publicar também as Cloud Functions (todas)'
+        type: boolean
+        required: false
+        default: false
+      rules:
+        description: 'Publicar também as regras (Firestore e Storage)'
+        type: boolean
+        required: false
+        default: false
+      indexes:
+        description: 'Publicar também os índices do Firestore (firestore.indexes.json)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Os testes completos (regras e ponta a ponta) já rodaram no PR e na main; aqui só os rápidos
+      - run: npm run typecheck
+      - run: npm test
+      - name: Versão e tag
+        id: v
+        run: |
+          v=$(node -p "require('./package.json').version")
+          w=$(node -p "require('./apps/web/package.json').version")
+          [ "$v" = "$w" ] || { echo "package.json ($v) e apps/web/package.json ($w) com versões diferentes"; exit 1; }
+          echo "tag=release_$v" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@v3
+        with:
+          # 206672281246 = número do projeto gag-split
+          workload_identity_provider: projects/206672281246/locations/global/workloadIdentityPools/github/providers/gag-split
+          service_account: github-deploy@gag-split.iam.gserviceaccount.com
+      # O predeploy do hosting faz o build do app (apps/web/.env.production tem a configuração do Firebase)
+      - run: npx firebase deploy --only hosting --project gag-split --non-interactive
+      - name: Regras do Firestore e do Storage
+        if: inputs.rules
+        run: npx firebase deploy --only firestore:rules,storage --project gag-split --non-interactive
+      - name: Índices do Firestore
+        if: inputs.indexes
+        run: npx firebase deploy --only firestore:indexes --project gag-split --non-interactive
+      - name: Cloud Functions
+        if: inputs.functions
+        run: npx firebase deploy --only functions --project gag-split --non-interactive --force
+      - name: Tag da versão
+        run: |
+          t=${{ steps.v.outputs.tag }}
+          if git ls-remote --exit-code --tags origin "$t" >/dev/null; then echo "Tag $t já existe"; exit 0; fi
+          git tag "$t" "$GITHUB_SHA" && git push origin "$t"
