@@ -6,10 +6,23 @@ import { pairKey, splitPairKey, type Balances, type Effect } from './ledger';
 export interface Transfer { from: string; to: string; amount: number }
 
 /**
- * Menos transferências para zerar os saldos líquidos: casa sempre o maior devedor com o maior credor.
- * Determinístico (empates pelo id), para todas as pessoas verem a mesma sugestão.
+ * Até quantas pessoas com saldo (depois de casar quem tem valores opostos) o cálculo exato roda.
+ * O custo dobra a cada pessoa a mais: com 20 leva poucas dezenas de milissegundos e uns 9 MB num celular.
+ * Acima disso a sugestão volta a ser a aproximação (simplifyDebtsGreedy), que nunca passa de n-1.
  */
-export function simplifyDebts(net: Record<string, number>): Transfer[] {
+export const EXACT_SIMPLIFY_MAX = 20;
+
+const byId = (a: [string, number], b: [string, number]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+const byTransfer = (a: Transfer, b: Transfer) =>
+  b.amount - a.amount || (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : a.to > b.to ? 1 : 0);
+
+/**
+ * Aproximação: casa sempre o maior devedor com o maior credor. Zera todo mundo com no máximo n-1
+ * transferências, mas às vezes usa uma a mais que o mínimo. Foi a simplificação do app até a 1.7.0 e ainda
+ * é usada para refazer a visão aplicada nos saldos entre pessoas dos squads anteriores (legacySimplify).
+ * Determinística (empates pelo id).
+ */
+export function simplifyDebtsGreedy(net: Record<string, number>): Transfer[] {
   const cmp = (a: [string, number], b: [string, number]) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1);
   const creditors = Object.entries(net).filter(([, v]) => v > 0).sort(cmp);
   const debtors = Object.entries(net).filter(([, v]) => v < 0).map(([id, v]) => [id, -v] as [string, number]).sort(cmp);
@@ -22,6 +35,73 @@ export function simplifyDebts(net: Record<string, number>): Transfer[] {
     if (!c[1]) creditors.shift(); else creditors.sort(cmp);
     if (!d[1]) debtors.shift(); else debtors.sort(cmp);
   }
+  return out;
+}
+
+/**
+ * Divide as pessoas (saldos sem zeros) no maior número possível de grupos que somam zero.
+ * Cada grupo de k pessoas se acerta com k-1 transferências, então n - grupos é o mínimo possível.
+ * Programação dinâmica nos subconjuntos: O(2^n · n), só para n <= EXACT_SIMPLIFY_MAX.
+ */
+function zeroSumGroups(people: [string, number][]): [string, number][][] {
+  const n = people.length, full = (1 << n) - 1;
+  const sum = new Float64Array(full + 1); // centavos: inteiros exatos em float64
+  const best = new Uint8Array(full + 1); // máximo de grupos de soma zero dentro do subconjunto
+  for (let m = 1; m <= full; m++) {
+    const low = m & -m;
+    sum[m] = sum[m ^ low] + people[31 - Math.clz32(low)][1];
+    let b = 0;
+    for (let r = m; r; r &= r - 1) { const x = best[m ^ (r & -r)]; if (x > b) b = x; }
+    best[m] = sum[m] === 0 ? b + 1 : b;
+  }
+  // Volta pelo caminho ótimo tirando uma pessoa por vez; cada subconjunto de soma zero fecha um grupo
+  const groups: [string, number][][] = [];
+  let cur: [string, number][] = [];
+  for (let m = full; m;) {
+    const want = best[m] - (sum[m] === 0 ? 1 : 0);
+    let r = m;
+    while (best[m ^ (r & -r)] !== want) r &= r - 1;
+    const bit = r & -r;
+    cur.push(people[31 - Math.clz32(bit)]);
+    m ^= bit;
+    if (sum[m] === 0) { groups.push(cur); cur = []; }
+  }
+  return groups;
+}
+
+const planCache = new Map<string, Transfer[]>();
+
+/**
+ * Menos transferências para zerar os saldos líquidos (o mínimo exato até EXACT_SIMPLIFY_MAX pessoas com saldo).
+ * Primeiro casa quem tem valores exatamente opostos (sempre faz parte de uma solução ótima), depois divide o
+ * resto no maior número de grupos de soma zero e acerta cada grupo por dentro.
+ * Determinística (tudo em ordem de id), para todas as pessoas verem a mesma sugestão.
+ */
+export function simplifyDebts(net: Record<string, number>): Transfer[] {
+  const people = Object.entries(net).filter(([, v]) => v).sort(byId);
+  // As telas pedem a mesma sugestão várias vezes (visão do squad, quem está quite...): guarda as últimas
+  const key = JSON.stringify(people);
+  const hit = planCache.get(key);
+  if (hit) return hit.map(t => ({ ...t }));
+  const out: Transfer[] = [];
+  // Pares opostos: num agrupamento ótimo, a e -a em grupos diferentes podem virar {a, -a} + o resto junto
+  const waiting = new Map<number, [string, number][]>();
+  for (const p of people) {
+    const twin = waiting.get(-p[1]);
+    if (twin?.length) {
+      const q = twin.shift()!;
+      out.push(p[1] < 0 ? { from: p[0], to: q[0], amount: q[1] } : { from: q[0], to: p[0], amount: p[1] });
+    } else {
+      const list = waiting.get(p[1]);
+      if (list) list.push(p); else waiting.set(p[1], [p]);
+    }
+  }
+  const rest = [...waiting.values()].flat().sort(byId);
+  if (rest.length > EXACT_SIMPLIFY_MAX) out.push(...simplifyDebtsGreedy(Object.fromEntries(rest)));
+  else if (rest.length) for (const g of zeroSumGroups(rest)) out.push(...simplifyDebtsGreedy(Object.fromEntries(g)));
+  out.sort(byTransfer);
+  if (planCache.size >= 64) planCache.delete(planCache.keys().next().value!);
+  planCache.set(key, out.map(t => ({ ...t })));
   return out;
 }
 
@@ -55,11 +135,13 @@ export function pairsFromTransfers(ts: Transfer[]): Record<string, number> {
 /**
  * Como o squad mostra os saldos: com "simplificar dívidas", quem deve a quem sai das transferências
  * simplificadas (os saldos líquidos são os mesmos); sem simplificar, dos pares de cada despesa.
+ * `legacySimplify` refaz a visão com a aproximação antiga (squads cujos saldos entre pessoas ainda a refletem).
  */
-export function groupView(b: Balances, simplify: boolean): Balances {
+export function groupView(b: Balances, simplify: boolean, legacySimplify = false): Balances {
   if (!simplify) return b;
+  const plan = legacySimplify ? simplifyDebtsGreedy : simplifyDebts;
   const out: Balances = {};
-  for (const [c, e] of Object.entries(b)) out[c] = { net: e.net, pairs: pairsFromTransfers(simplifyDebts(e.net)) };
+  for (const [c, e] of Object.entries(b)) out[c] = { net: e.net, pairs: pairsFromTransfers(plan(e.net)) };
   return out;
 }
 

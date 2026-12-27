@@ -28,10 +28,13 @@ const realOnly = (pairs: Record<string, number>) => Object.fromEntries(Object.en
   return v !== 0 && !isGhost(x) && !isGhost(y); // fantasmas não têm saldo global, só no squad
 }));
 
-/** O que um squad soma nos saldos entre pessoas, dada a visão (simplificada ou não). */
-export function groupContribution(b: Balances, simplify: boolean): PairDelta {
+/**
+ * O que um squad soma nos saldos entre pessoas, dada a visão (simplificada ou não). `legacy`: a simplificação
+ * aproximada de antes da 1.7.1, que ainda vale nos squads sem `groupBalances.simplifyExact`.
+ */
+export function groupContribution(b: Balances, simplify: boolean, legacy = false): PairDelta {
   const out: PairDelta = {};
-  for (const [c, e] of Object.entries(groupView(b, simplify))) {
+  for (const [c, e] of Object.entries(groupView(b, simplify, legacy))) {
     const p = realOnly(e.pairs);
     if (Object.keys(p).length) out[c] = p;
   }
@@ -83,6 +86,9 @@ export function applyPairDelta(current: Record<string, PairDoc | undefined>, del
 }
 
 /** Novo saldo do squad depois de trocar o efeito antigo pelo novo. */
+/** O groupBalances ainda reflete a simplificação aproximada nos saldos entre pessoas (gravado antes da 1.7.1). */
+export const legacySimplifyOf = (gb: { simplifyExact?: unknown } | undefined) => gb?.simplifyExact !== true;
+
 export function nextGroupBalances(current: Balances, old: Applied | null, next: Applied | null): Balances {
   let b = current;
   if (old?.groupId) b = applyToBalances(b, old.currency, old.effect, -1);
@@ -97,11 +103,11 @@ export function nextGroupBalances(current: Balances, old: Applied | null, next: 
  */
 export function pairDeltaFor(p: {
   old: Applied | null; next: Applied | null;
-  gbBefore?: Balances; gbAfter?: Balances; simplifyBefore?: boolean; simplifyAfter?: boolean;
+  gbBefore?: Balances; gbAfter?: Balances; simplifyBefore?: boolean; simplifyAfter?: boolean; legacyBefore?: boolean;
 }): PairDelta {
   const inGroup = !!(p.old?.groupId || p.next?.groupId);
   if (inGroup) {
-    return diffDelta(groupContribution(p.gbBefore ?? {}, !!p.simplifyBefore), groupContribution(p.gbAfter ?? {}, !!p.simplifyAfter));
+    return diffDelta(groupContribution(p.gbBefore ?? {}, !!p.simplifyBefore, !!p.legacyBefore), groupContribution(p.gbAfter ?? {}, !!p.simplifyAfter));
   }
   return diffDelta(effectContribution(p.old), effectContribution(p.next));
 }

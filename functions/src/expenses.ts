@@ -9,7 +9,7 @@ import {
   activeMemberIds, aliasesOf, changedFields, renameBalances, renameEffect, renameExpense, renameIds, touchesAliases, validateExpense, type Balances, type ExpenseDoc, type GroupDoc,
 } from '@gagsplit/domain';
 import {
-  applyPairDelta, nextGroupBalances, pairDeltaFor, pairDocId, touchedPairDocs, type Applied, type PairDelta, type PairDoc,
+  applyPairDelta, legacySimplifyOf, nextGroupBalances, pairDeltaFor, pairDocId, touchedPairDocs, type Applied, type PairDelta, type PairDoc,
 } from './balances.js';
 
 const INPUT_KEYS = ['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares', 'involved', 'notes', 'deleted', 'kind', 'category'] as const;
@@ -81,11 +81,11 @@ export const onExpenseWrite = onDocumentWritten('expenses/{eid}', async event =>
     // Visão que os saldos entre pessoas refletem hoje (ausente = pares crus, como era antes da Fase 3)
     const simplifyBefore = gbData?.appliedSimplify === true;
     const simplifyAfter = g?.simplify === true;
-    const delta = pairDeltaFor({ old, next, gbBefore: gb, gbAfter: gbNext, simplifyBefore, simplifyAfter });
+    const delta = pairDeltaFor({ old, next, gbBefore: gb, gbAfter: gbNext, simplifyBefore, simplifyAfter, legacyBefore: legacySimplifyOf(gbData) });
     const pairWrites = await readPairs(tx, delta);
 
     // Gravações
-    if (gbRef) tx.set(gbRef, { byCurrency: gbNext, appliedSimplify: simplifyAfter, updatedAt: FieldValue.serverTimestamp() });
+    if (gbRef) tx.set(gbRef, { byCurrency: gbNext, appliedSimplify: simplifyAfter, simplifyExact: true, updatedAt: FieldValue.serverTimestamp() });
     writePairs(tx, pairWrites);
     if (next) tx.set(lref, next); else tx.delete(lref);
     const fix = renamed ? { payers: d.payers, split: d.split, shares: d.shares, involved: d.involved } : {};

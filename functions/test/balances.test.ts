@@ -137,4 +137,18 @@ describe('saldos entre pessoas (pairBalances)', () => {
     for (const id of Object.keys(net)) expect(sum[id] ?? 0).toBe(net[id]);
     expect(Object.keys(w.docs).length).toBeLessThanOrEqual(2);
   });
+
+  it('squad com a simplificação aproximada (antes da 1.7.1) migra para a exata na primeira movimentação', () => {
+    // Saldos em que a aproximação usa 5 transferências e o mínimo é 4
+    const net = { ana: 400, bia: 300, caio: 200, duda: 100, edu: -500, fabio: -400, gil: -100 };
+    const gb: Balances = { BRL: { net, pairs: {} } };
+    expect(groupContribution(gb, true, true)).not.toEqual(groupContribution(gb, true));
+    const docs = applyPairDelta({}, groupContribution(gb, true, true)) as Record<string, PairDoc>; // o que está gravado hoje
+    const p = pay('gil', 'duda', 100);
+    const after = nextGroupBalances(gb, null, p);
+    const delta = pairDeltaFor({ old: null, next: p, gbBefore: gb, gbAfter: after, simplifyBefore: true, simplifyAfter: true, legacyBefore: true });
+    const merged = { ...docs, ...applyPairDelta(docs, delta) };
+    for (const k of Object.keys(merged)) if (!merged[k]) delete merged[k];
+    expect(merged).toEqual(applyPairDelta({}, groupContribution(after, true)));
+  });
 });
