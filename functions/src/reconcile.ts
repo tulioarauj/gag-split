@@ -5,9 +5,9 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
 import { getFirestore } from 'firebase-admin/firestore';
 import { aliasesOf, applyToBalances, renameBalances, renameEffect, type Aliases, type Balances, type GroupDoc } from '@gagsplit/domain';
-import { applyPairDelta, effectContribution, groupContribution, type Applied, type PairDelta, type PairDoc } from './balances.js';
+import { applyPairDelta, effectContribution, groupContribution, legacySimplifyOf, type Applied, type PairDelta, type PairDoc } from './balances.js';
 
-export interface GroupState { balances?: Balances; appliedSimplify: boolean; aliases: Aliases }
+export interface GroupState { balances?: Balances; appliedSimplify: boolean; aliases: Aliases; legacySimplify?: boolean }
 export interface Divergence { kind: 'group' | 'pair'; id: string; expected: unknown; stored: unknown }
 
 /** Forma canônica para comparar: chaves em ordem, sem zeros e sem objetos vazios. */
@@ -49,7 +49,7 @@ export function reconcile(ledger: Applied[], groups: Record<string, GroupState>,
     const exp = expected[gid] ?? {};
     const stored = renameBalances(g?.balances ?? {}, g?.aliases ?? {});
     if (!same(exp, stored)) out.push({ kind: 'group', id: gid, expected: exp, stored });
-    addDelta(delta, groupContribution(exp, g?.appliedSimplify === true));
+    addDelta(delta, groupContribution(exp, g?.appliedSimplify === true, g?.legacySimplify === true));
   }
   const expPairs = applyPairDelta({}, delta);
   for (const id of new Set([...Object.keys(expPairs), ...Object.keys(pairs)])) {
@@ -71,6 +71,7 @@ export const reconcileBalances = onSchedule({ schedule: 'every day 04:00', timeZ
     const s = (state[b.id] ??= { appliedSimplify: false, aliases: {} });
     s.balances = (b.get('byCurrency') ?? {}) as Balances;
     s.appliedSimplify = b.get('appliedSimplify') === true;
+    s.legacySimplify = legacySimplifyOf(b.data());
   }
   const diffs = reconcile(
     ledger.docs.map(d => d.data() as Applied), state,

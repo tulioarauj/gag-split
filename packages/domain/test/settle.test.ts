@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPayment, computeShares, crc16, expenseEffect, pairTransfers, pixPayload, pixText, settlementEffect,
-  simplifyDebts, suggestTransfers, validateExpense, addEffect, balancesOf, groupSettled, groupView, personSettled, type Effect, type SplitSpec,
+  EXACT_SIMPLIFY_MAX, simplifyDebts, simplifyDebtsGreedy, suggestTransfers, validateExpense, addEffect, balancesOf, groupSettled, groupView, personSettled, type Effect, type SplitSpec,
 } from '../src';
 
 const eq = (ids: string[]): SplitSpec => ({ mode: 'equal', entries: ids.map(id => ({ id, value: 1 })) });
@@ -73,6 +73,52 @@ describe('simplificação de dívidas', () => {
   it('é determinística', () => {
     const net = { x: 500, y: 500, z: -1000 };
     expect(simplifyDebts(net)).toEqual([{ from: 'z', to: 'x', amount: 500 }, { from: 'z', to: 'y', amount: 500 }]);
+    expect(simplifyDebts({ z: -1000, y: 500, x: 500 })).toEqual(simplifyDebts(net));
+  });
+  it('acha o mínimo onde casar maior com maior usa uma transferência a mais', () => {
+    const net = { ana: 400, bia: 300, caio: 200, duda: 100, edu: -500, fabio: -400, gil: -100 };
+    expect(simplifyDebtsGreedy(net)).toHaveLength(5);
+    expect(simplifyDebts(net)).toEqual([
+      { from: 'fabio', to: 'ana', amount: 400 }, { from: 'edu', to: 'bia', amount: 300 },
+      { from: 'edu', to: 'caio', amount: 200 }, { from: 'gil', to: 'duda', amount: 100 },
+    ]);
+  });
+  it('sempre usa o mínimo de transferências e zera todo mundo (comparado com busca completa)', () => {
+    /** Mínimo por força bruta: n - máximo de grupos de soma zero. */
+    function minimum(v: number[]): number {
+      const n = v.length, N = 1 << n, sum = new Array<number>(N).fill(0), dp = new Array<number>(N).fill(0);
+      for (let m = 1; m < N; m++) {
+        for (let i = 0; i < n; i++) if (m >> i & 1) { sum[m] = sum[m ^ (1 << i)] + v[i]; break; }
+        for (let i = 0; i < n; i++) if (m >> i & 1) dp[m] = Math.max(dp[m], dp[m ^ (1 << i)]);
+        if (sum[m] === 0) dp[m]++;
+      }
+      return n - dp[N - 1];
+    }
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let k = 0; k < 1500; k++) {
+      const n = 2 + (k % 9);
+      const v = Array.from({ length: n - 1 }, () => (Math.floor(rnd() * 12) - 6) * 100);
+      v.push(-v.reduce((a, b) => a + b, 0));
+      const net = Object.fromEntries(v.map((x, i) => [`p${i}`, x]));
+      const t = simplifyDebts(net), left = { ...net };
+      for (const x of t) { expect(x.amount > 0 && x.from !== x.to).toBe(true); left[x.from] += x.amount; left[x.to] -= x.amount; }
+      expect(Object.values(left).every(x => x === 0)).toBe(true);
+      expect(t.length).toBe(minimum(v.filter(Boolean)));
+    }
+  });
+  it(`com ${EXACT_SIMPLIFY_MAX} pessoas com saldo continua rápida; acima disso volta à aproximação`, () => {
+    const people = (n: number) => {
+      const v = Array.from({ length: n - 1 }, (_, i) => (i % 2 ? -1 : 1) * (100003 + i * 7919));
+      v.push(-v.reduce((a, b) => a + b, 0));
+      return Object.fromEntries(v.map((x, i) => [`u${String(i).padStart(2, '0')}`, x]));
+    };
+    const big = people(EXACT_SIMPLIFY_MAX), t0 = performance.now();
+    const t = simplifyDebts(big);
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(t.length).toBeLessThanOrEqual(EXACT_SIMPLIFY_MAX - 1);
+    const huge = people(EXACT_SIMPLIFY_MAX + 5);
+    expect(simplifyDebts(huge)).toEqual(simplifyDebtsGreedy(huge).sort((a, b) => b.amount - a.amount || (a.from < b.from ? -1 : 1)));
   });
 });
 

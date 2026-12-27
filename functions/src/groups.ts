@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
-import { diffDelta, groupContribution, type Applied } from './balances.js';
+import { diffDelta, groupContribution, legacySimplifyOf, type Applied } from './balances.js';
 import { readPairs, writePairs } from './expenses.js';
 import { deliver, joinNotifs, namesOf } from './notify.js';
 import {
@@ -228,7 +228,7 @@ export const deleteGroup = onCall({ timeoutSeconds: 540 }, async req => {
       throw new HttpsError('failed-precondition', 'Ainda há saldo em aberto neste squad. Acertem (ou excluam as despesas) antes de apagar.');
     }
     // Tira a contribuição do squad dos saldos entre pessoas e zera os saldos do squad, numa transação só
-    const writes = await readPairs(tx, diffDelta(groupContribution(b, gbData?.appliedSimplify === true), {}));
+    const writes = await readPairs(tx, diffDelta(groupContribution(b, gbData?.appliedSimplify === true, legacySimplifyOf(gbData)), {}));
     writePairs(tx, writes);
     tx.delete(gbRef);
   });
@@ -259,12 +259,13 @@ export const onGroupUpdate = onDocumentUpdated('groups/{gid}', async event => {
     const gbRef = db().doc(`groupBalances/${gid}`);
     const gbData = (await tx.get(gbRef)).data();
     if (!g || !gbData) return;
-    const applied = gbData.appliedSimplify === true;
-    if (applied === (g.simplify === true)) return;
+    const applied = gbData.appliedSimplify === true, legacy = legacySimplifyOf(gbData);
+    // Também migra a visão simplificada aproximada (antes da 1.7.1) para a exata
+    if (applied === (g.simplify === true) && !(applied && legacy)) return;
     const b = (gbData.byCurrency ?? {}) as Balances;
-    const writes = await readPairs(tx, diffDelta(groupContribution(b, applied), groupContribution(b, g.simplify === true)));
+    const writes = await readPairs(tx, diffDelta(groupContribution(b, applied, legacy), groupContribution(b, g.simplify === true)));
     writePairs(tx, writes);
-    tx.update(gbRef, { appliedSimplify: g.simplify === true, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(gbRef, { appliedSimplify: g.simplify === true, simplifyExact: true, updatedAt: FieldValue.serverTimestamp() });
   });
 });
 
@@ -393,9 +394,9 @@ async function mergeGhost(groupId: string, ghost: string, me: string, prof: { na
     const gbData = (await tx.get(gbRef)).data();
     const gb = (gbData?.byCurrency ?? {}) as Balances;
     const next = renameBalances(gb, al);
-    const delta = diffDelta(groupContribution(gb, gbData?.appliedSimplify === true), groupContribution(next, g.simplify));
+    const delta = diffDelta(groupContribution(gb, gbData?.appliedSimplify === true, legacySimplifyOf(gbData)), groupContribution(next, g.simplify));
     const pairs = await readPairs(tx, delta);
-    tx.set(gbRef, { byCurrency: next, appliedSimplify: g.simplify, updatedAt: FieldValue.serverTimestamp() });
+    tx.set(gbRef, { byCurrency: next, appliedSimplify: g.simplify, simplifyExact: true, updatedAt: FieldValue.serverTimestamp() });
     writePairs(tx, pairs);
   });  return fresh;
 }

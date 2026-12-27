@@ -4,6 +4,14 @@ O GagSplit segue [versionamento semântico](https://semver.org/lang/pt-BR/): o n
 o último com correção ou ajuste que não muda o uso do app. Cada versão publicada tem a tag `release_X.Y.Z` no commit
 de merge da pull request correspondente. As versões até a 1.5.0 foram marcadas depois, a partir das PRs.
 
+## 1.7.1 · 27/12/2026
+
+- "Simplificar dívidas" agora sugere sempre o menor número possível de Pix em squads com até 20 pessoas com saldo
+  (antes, às vezes saía um Pix a mais). Os valores que cada pessoa paga e recebe no total não mudam. Acima de 20
+  pessoas com saldo, continua a sugestão de antes, que nunca passa de uma transferência a menos que o número de pessoas.
+- Os saldos entre pessoas dos squads simplificados passam para a sugestão nova na primeira movimentação ou alteração
+  do squad.
+
 ## 1.7.0 · 21/12/2026
 
 - Squad: botão "Exportar contas do mês (CSV)" ou "Exportar todas as contas (CSV)" na aba Saldos, conforme o filtro Mês | Tudo. A planilha traz
