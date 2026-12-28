@@ -103,7 +103,7 @@ service cloud.firestore {
         && d.since == request.time;
     }
     // A amizade só nasce de um pedido aceito: ninguém se põe sozinho na lista de amigas de outra pessoa
-    // (e despesas fora de squad só podem envolver amigas, conferido no servidor).
+    // (e, em despesas fora de squad, quem não é amiga só entra depois de aceitar, conferido no servidor).
     // @nick único: handles/{nick} = { uid }. Cria quem ainda não tem dono; apaga só a dona (ao trocar de nick).
     match /handles/{nick} {
       allow get: if signedIn();
@@ -192,11 +192,12 @@ service cloud.firestore {
 
     // ---------- Despesas ----------
     // O app grava com status "pending"; a Cloud Function revalida tudo (soma das partes, participantes)
-    // e marca "posted" ou "rejected". Os campos postedRev, rejectReason e processedAt são só do servidor.
+    // e marca "posted", "rejected" ou "awaiting" (falta o aceite de quem não é amizade de quem criou).
+    // Os campos postedRev, rejectReason, processedAt e consents são só do servidor (aceitar é pela função respondExpense).
     function expenseOk(d) {
       return d.keys().hasOnly(['groupId', 'description', 'amount', 'currency', 'date', 'payers', 'split', 'shares',
                                'involved', 'notes', 'deleted', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt',
-                               'rev', 'status', 'postedRev', 'rejectReason', 'processedAt', 'kind', 'category', 'recurrence'])
+                               'rev', 'status', 'postedRev', 'rejectReason', 'processedAt', 'kind', 'category', 'recurrence', 'consents'])
         && d.get('kind', 'expense') in ['expense', 'payment']
         && (!('category' in d) || (d.category is string && d.category.size() <= 20))
         && d.description is string && d.description.size() > 0 && d.description.size() <= 120
@@ -224,7 +225,8 @@ service cloud.firestore {
       return n.get('postedRev', null) == o.get('postedRev', null)
         && n.get('rejectReason', null) == o.get('rejectReason', null)
         && n.get('processedAt', null) == o.get('processedAt', null)
-        && n.get('recurrence', null) == o.get('recurrence', null);
+        && n.get('recurrence', null) == o.get('recurrence', null)
+        && n.get('consents', null) == o.get('consents', null);
     }
     function canReadExpense(d) {
       return signedIn() && (me() in d.involved || (d.groupId != null && wasInGroup(d.groupId)));
@@ -247,7 +249,8 @@ service cloud.firestore {
         && request.resource.data.createdBy == me() && request.resource.data.createdAt == request.time
         && request.resource.data.rev == 1 && request.resource.data.deleted == false
         && !('postedRev' in request.resource.data) && !('rejectReason' in request.resource.data)
-        && !('processedAt' in request.resource.data) && !('recurrence' in request.resource.data);
+        && !('processedAt' in request.resource.data) && !('recurrence' in request.resource.data)
+        && !('consents' in request.resource.data);
       // Edição, exclusão (deleted = true) e restauração: a revisão sobe de 1 em 1. Duas edições a partir
       // da mesma versão: a segunda é recusada (conflito visível, nada é sobrescrito em silêncio).
       allow update: if signedIn() && expenseOk(request.resource.data) && expenseScopeOk(request.resource.data)

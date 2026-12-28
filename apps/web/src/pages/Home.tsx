@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { collection, limit, orderBy, query, where } from 'firebase/firestore';
-import { formatPixKey, type ExpenseDoc } from '@gagsplit/domain';
+import { awaitsMe, formatPixKey, type ExpenseDoc } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
 import { myRecurrences } from '../lib/recurrences';
 import { RecurrencesCard } from '../components/Recurrences';
@@ -31,8 +31,11 @@ export function HomePage() {
   const uid = user?.uid ?? '';
   const unread = useLiveQuery<{ read: boolean }>(uid ? unreadQuery(uid) : null, 'unread:' + uid);
   const recent = useLiveQuery<ExpenseDoc>(uid ? query(collection(db, 'expenses'), where('involved', 'array-contains', uid), orderBy('date', 'desc'), orderBy('createdAt', 'desc'), limit(20)) : null, 'recent:' + uid);
-  // Excluídas ficam no histórico do squad, não nas últimas contas
-  const latest = recent.data.filter(e => !e.deleted).slice(0, 5);
+  // Contas de quem não é amizade esperando a minha resposta
+  const awaiting = useLiveQuery<ExpenseDoc>(uid ? query(collection(db, 'expenses'), where('involved', 'array-contains', uid), where('status', '==', 'awaiting')) : null, 'awaiting:' + uid);
+  const toAccept = awaiting.data.filter(e => awaitsMe(e, uid));
+  // Excluídas ficam no histórico do squad, não nas últimas contas; as que esperam a minha resposta têm lugar próprio
+  const latest = recent.data.filter(e => !e.deleted && !awaitsMe(e, uid) && e.consents?.[uid]?.state !== 'declined').slice(0, 5);
 
   const people = useMemo(() => {
     const ids = new Set<string>();
@@ -50,7 +53,7 @@ export function HomePage() {
   const active = data.groups.filter(g => g.status === 'active');
 
   if (!me || !data.ready) return <Spinner />;
-  const nothingYet = !people.length && !latest.length;
+  const nothingYet = !people.length && !latest.length && !toAccept.length;
 
   return (
     <div className="stack">
@@ -69,6 +72,25 @@ export function HomePage() {
       </header>
       <OfflinePill />
       <NickHello uid={uid} />
+
+      {toAccept.length ? (
+        <section aria-labelledby="h-accept">
+          <h2 id="h-accept" className="section-title">Esperando você aceitar</h2>
+          <div className="card card--flush">
+            {toAccept.map(e => {
+              const p = data.person(e.updatedBy);
+              return (
+                <Link key={e.id} to={`/despesa/${e.id}`} className="list-item">
+                  <Avatar name={p.name} photo={p.photo} />
+                  <span className="list-item__label">{e.description}<small>{p.name} quer dividir com você</small></span>
+                  <span className="money">{money(e.amount, e.currency)}</span>
+                  <Icon name="chevron" className="list-item__chev" />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <section className="card card--hero hero-balance" aria-labelledby="h-bal">
         <span id="h-bal" className="hero-balance__label">
@@ -106,7 +128,7 @@ export function HomePage() {
           <section className="card card--flush">
             {people.map(p => (
               <BalanceRow key={p.id} name={p.name} photo={p.photo} byCurrency={p.bal}
-                onClick={data.friends.some(f => f.id === p.id) ? () => nav(`/amigas/${p.id}`) : undefined} />
+                onClick={() => nav(`/amigas/${p.id}`)} />
             ))}
           </section>
         </>

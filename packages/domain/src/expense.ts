@@ -4,13 +4,15 @@ import { isDayKey, type DayKey } from './dates';
 import { computeShares, MAX_PARTICIPANTS, splitIds, type Share, type SplitSpec } from './split';
 import { expenseEffect, type Effect } from './ledger';
 import { isCategory, type CategoryId } from './category';
+import type { Consents } from './consent';
 
 export const DESC_MAX = 120;
 export const NOTES_MAX = 1000;
 export const MAX_PAYERS = 10;
 export const AMOUNT_MAX = 100_000_000_000; // 1 bilhão na unidade principal
 
-export type ExpenseStatus = 'pending' | 'posted' | 'rejected';
+/** awaiting: conferida, mas alguém sem amizade ainda precisa aceitar (não conta nos saldos). */
+export type ExpenseStatus = 'pending' | 'awaiting' | 'posted' | 'rejected';
 /** expense: conta dividida; payment: acerto (quem está em payers pagou a quem está no split). */
 export type ExpenseKind = 'expense' | 'payment';
 export const kindOf = (d: { kind?: ExpenseKind }): ExpenseKind => d.kind ?? 'expense';
@@ -41,6 +43,8 @@ export interface ExpenseDoc extends ExpenseInput {
   status: ExpenseStatus;
   postedRev?: number;
   rejectReason?: string;
+  /** Aceite de quem não tem amizade com quem criou (gravado só pelo servidor) */
+  consents?: Consents;
   /** Parcela de uma repetição (gravado só pelo servidor) */
   recurrence?: { id: string; n: number; of: number | null };
   // createdAt, updatedAt, processedAt: Timestamps do Firestore (fora do domínio)

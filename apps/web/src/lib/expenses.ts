@@ -4,6 +4,7 @@ import type { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { buildExpense, buildPayment, formatMoney, type DayKey, type ExpenseDoc, type ExpenseInput, type OutboxEntry, type OutboxOp } from '@gagsplit/domain';
 import { db } from './firebase';
+import { call } from './groups';
 import { recordOutbox } from './outbox';
 
 export type Expense = ExpenseDoc & { id: string; local: boolean };
@@ -69,6 +70,9 @@ export async function reapplyOutbox(u: User, e: OutboxEntry, serverRev: number) 
     await updateDoc(ref, { ...e.input, rev, status: 'pending', updatedBy: u.uid, updatedAt: serverTimestamp() });
   }
 }
+
+/** Aceitar ou recusar uma conta lançada por quem não é amizade. `rev`: a versão que a pessoa está vendo. */
+export const respondExpense = call<{ eid: string; rev: number; accept: boolean }, { ok: true }>('respondExpense');
 
 // Gravação recusada pelas regras (ex.: alguém editou a mesma despesa antes): avisa a tela
 type Listener = (msg: string) => void;

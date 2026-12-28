@@ -145,6 +145,15 @@ describe('despesas', () => {
     await assertFails(setDoc(doc(as('cris'), 'expenses/e3'), expense({ groupId: null, createdBy: 'cris', updatedBy: 'cris' })));
     await assertFails(getDoc(doc(as('cris'), 'expenses/e2')));
   });
+  it('aceite: ninguém grava consents pelo app, e a lista do que falta aceitar funciona', async () => {
+    const consents = { bia: { state: 'waiting', key: 'BRL' } }, ok = { bia: { state: 'accepted', key: 'BRL' } };
+    await assertFails(setDoc(doc(as('ana'), 'expenses/e2'), expense({ groupId: null, consents: ok })));
+    await seed('expenses/e1', { ...expense({ groupId: null }), createdAt: null, updatedAt: null, status: 'awaiting', consents });
+    await assertFails(updateDoc(doc(as('bia'), 'expenses/e1'), { consents: ok, rev: 2, status: 'pending', updatedBy: 'bia', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('ana'), 'expenses/e1'), { status: 'posted' }));
+    await assertSucceeds(updateDoc(doc(as('ana'), 'expenses/e1'), { description: 'Feira', rev: 2, status: 'pending', updatedBy: 'ana', updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDocs(query(collection(as('bia'), 'expenses'), where('involved', 'array-contains', 'bia'), where('status', '==', 'awaiting'))));
+  });
   it('consulta por squad funciona para membros', async () => {
     await seed('expenses/e1', { ...expense(), createdAt: null, updatedAt: null });
     await assertSucceeds(getDocs(query(collection(as('bia'), 'expenses'), where('groupId', '==', 'g1'))));

@@ -1,7 +1,7 @@
 // Textos e destinatários das notificações dentro do app.
 import { describe, expect, it } from 'vitest';
 import { buildExpense, buildPayment, type ExpenseDoc } from '@gagsplit/domain';
-import { commentNotifs, expenseNotifs, joinNotifs } from '../src/notify';
+import { answerNotifs, commentNotifs, consentNotifs, expenseNotifs, joinNotifs } from '../src/notify';
 
 const names: Record<string, string> = { ana: 'Ana', bia: 'Bia', cris: 'Cris', g_tia000000000001: 'Tia' };
 const name = (id: string) => names[id] ?? 'Alguém';
@@ -39,6 +39,23 @@ describe('notificações de despesa', () => {
     expect(expenseNotifs('p1', undefined, byReceiver, name, 'V')[0].title).toBe('Ana confirmou que recebeu R$ 30,00 de você');
     const reversed = { ...p, rev: 2, deleted: true };
     expect(expenseNotifs('p1', p, reversed, name, 'V')[0].title).toBe('Bia estornou um pagamento de R$ 30,00');
+  });
+});
+
+describe('aceite de quem não é amizade', () => {
+  const consents = { bia: { state: 'accepted' as const, key: 'BRL' } };
+  it('pede a resposta com a parte da pessoa', () => {
+    expect(consentNotifs('e1', mercado({ groupId: null }), ['bia'], name)).toEqual([expect.objectContaining({
+      to: 'bia', id: 'ask_e1_r1_bia', title: 'Ana quer dividir “Mercado” com você', body: 'Sua parte: R$ 30,00 · Só entra nos saldos se você aceitar.',
+    })]);
+  });
+  it('a resposta avisa quem lançou', () => {
+    expect(answerNotifs('e1', mercado(), 'bia', false, name)).toEqual([expect.objectContaining({ to: 'ana', title: 'Bia não aceitou dividir “Mercado”' })]);
+  });
+  it('quando entra depois do aceite, quem aceitou não é avisado de novo; numa edição seguinte, é', () => {
+    const e = mercado({ consents });
+    expect(expenseNotifs('e1', e, e, name, null)).toEqual([]);
+    expect(expenseNotifs('e1', e, mercado({ consents, rev: 2 }), name, null).map(n => n.to)).toEqual(['bia']);
   });
 });
 

@@ -2,9 +2,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { collection, doc, orderBy, query } from 'firebase/firestore';
-import { EXPENSE_FIELDS, SPLIT_MODES, categoryOf, formatDay, type ExpenseDoc } from '@gagsplit/domain';
+import { EXPENSE_FIELDS, SPLIT_MODES, categoryOf, consentIds, formatDay, type ExpenseDoc } from '@gagsplit/domain';
 import { db } from '../lib/firebase';
-import { setDeleted, type Expense } from '../lib/expenses';
+import { respondExpense, setDeleted, type Expense } from '../lib/expenses';
+import { callError } from '../lib/groups';
 import { useSession } from '../state/session';
 import { useData } from '../state/data';
 import { useLiveDoc, useLiveQuery } from '../state/live';
@@ -28,6 +29,7 @@ export function ExpenseDetailPage() {
   const ex = useLiveDoc<ExpenseDoc>(doc(db, 'expenses', id), 'exp:' + id);
   const hist = useLiveQuery<HistoryEntry>(query(collection(db, 'expenses', id, 'history'), orderBy('rev', 'desc')), 'hist:' + id);
   const [busy, setBusy] = useState(false);
+  const [answering, setAnswering] = useState<'sim' | 'nao' | ''>('');
 
   if (ex.loading) return <Spinner />;
   const e = ex.data as Expense | null;
@@ -43,9 +45,22 @@ export function ExpenseDetailPage() {
     ? !!data.groups.find(g => g.id === e.groupId && g.memberIds.includes(uid) && (g.status === 'active' || isPayment))
     : e.involved.includes(uid);
   const st = syncStateOf(e);
+  // Aceite: quem não é amizade de quem lançou responde antes de a conta entrar nos saldos
+  const answer = e.deleted ? undefined : e.consents?.[uid]?.state;
+  const mustAnswer = st === 'awaiting' && answer === 'waiting';
+  const declinedByMe = st === 'rejected' && answer === 'declined';
+  const declined = st === 'rejected' && !e.deleted ? consentIds(e.consents, 'declined') : [];
   const myShare = e.shares.find(s => s.id === uid)?.amount ?? 0;
   const myPaid = e.payers.find(p => p.id === uid)?.amount ?? 0;
   const mine = myPaid - myShare;
+
+  async function respond(accept: boolean) {
+    setAnswering(accept ? 'sim' : 'nao');
+    try {
+      await respondExpense({ eid: e!.id, rev: e!.rev, accept });
+      toast(accept ? 'Conta aceita! 💅' : 'Conta recusada. Ela não entra nos seus saldos.', 'success');
+    } catch (x) { toast(callError(x), 'error'); } finally { setAnswering(''); }
+  }
 
   async function toggleDelete() {
     setBusy(true);
@@ -72,7 +87,22 @@ export function ExpenseDetailPage() {
         <SyncBadge state={st} />
       </header>
 
-      {st === 'rejected' ? (
+      {mustAnswer || declinedByMe ? (
+        <section className="card stack" aria-labelledby="h-answer">
+          <h2 id="h-answer" style={{ fontSize: 17 }}>{mustAnswer ? `${name(e.updatedBy)} quer dividir esta conta com você` : 'Você recusou esta conta'}</h2>
+          <p className="ink-2">{mustAnswer ? 'Ela só entra nos seus saldos se você aceitar.' : 'Ela não entrou nos saldos. Mudou de ideia? Dá para aceitar.'}</p>
+          <div className="row" style={{ gap: 'var(--s-2)' }}>
+            <Button variant="primary" busy={answering === 'sim'} disabled={!!answering} onClick={() => respond(true)}>Aceitar conta</Button>
+            {mustAnswer ? <Button variant="ghost" busy={answering === 'nao'} disabled={!!answering} onClick={() => respond(false)}>Recusar</Button> : null}
+          </div>
+        </section>
+      ) : st === 'awaiting' ? (
+        <div className="banner" role="status"><Icon name="users" /><span className="grow"><b>Falta aceitar:</b> {consentIds(e.consents, 'waiting').map(name).join(', ')}. A conta entra nos saldos quando todo mundo aceitar{e.postedRev ? '; até lá vale a versão anterior' : ''}.</span></div>
+      ) : declined.length ? (
+        <div className="banner" role="alert" style={{ borderColor: 'rgba(255,92,92,.5)' }}>
+          <Icon name="close" /><span className="grow"><b>{declined.map(name).join(', ')} não aceitou esta conta.</b> Ela não entrou nos saldos. Edite para mudar a divisão ou tirar a pessoa.</span>
+        </div>
+      ) : st === 'rejected' ? (
         <div className="banner" role="alert" style={{ borderColor: 'rgba(255,92,92,.5)' }}>
           <Icon name="close" /><span className="grow"><b>O servidor recusou esta versão:</b> {e.rejectReason}. O saldo continua com a última versão aceita. Edite para corrigir.</span>
         </div>
@@ -129,7 +159,7 @@ export function ExpenseDetailPage() {
 
       {e.notes ? <section className="card"><p className="card__title">Observações</p><p style={{ whiteSpace: 'pre-wrap' }}>{e.notes}</p></section> : null}
 
-      {canEdit ? (
+      {canEdit && !mustAnswer && !declinedByMe ? (
         <div className="stack-sm">
           {!e.deleted && !isPayment ? <Button onClick={() => nav(`/despesa/${e.id}/editar`)}><Icon name="edit" size={20} /> Editar</Button> : null}
           <Button variant={e.deleted ? 'brand' : 'danger'} busy={busy} onClick={toggleDelete}>

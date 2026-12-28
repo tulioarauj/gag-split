@@ -25,7 +25,9 @@ export function expenseNotifs(eid: string, before: ExpenseDoc | undefined, after
   const where = squad ?? 'Fora de squads';
   const link = `/despesa/${eid}`;
   const action = after.rev === 1 ? 'create' : after.deleted && !before?.deleted ? 'delete' : !after.deleted && before?.deleted ? 'restore' : 'edit';
-  const recipients = realOthers([...after.involved, ...(before?.involved ?? [])], actor);
+  // Mesma revisão antes e depois: entrou agora porque a última pessoa aceitou. Quem aceitou já sabe da conta.
+  const answered = before?.rev === after.rev ? Object.keys(after.consents ?? {}) : [];
+  const recipients = realOthers([...after.involved, ...(before?.involved ?? [])], actor).filter(r => !answered.includes(r));
   const money = (v: number) => formatMoney(v, after.currency);
   const id = (to: string) => `exp_${eid}_r${after.rev}_${to}`;
 
@@ -44,13 +46,33 @@ export function expenseNotifs(eid: string, before: ExpenseDoc | undefined, after
 
   const verb = { create: 'lançou', edit: 'editou', delete: 'excluiu', restore: 'restaurou' }[action];
   return recipients.map(r => {
-    const share = after.shares.find(s => s.id === r)?.amount ?? 0;
-    const paid = after.payers.find(p => p.id === r)?.amount ?? 0;
-    const mine = paid - share;
-    const detail = after.deleted ? 'Saiu dos saldos.'
-      : mine < 0 ? `Sua parte: ${money(-mine)}` : mine > 0 ? `Você tem a receber ${money(mine)}` : 'Você está quite nesta conta.';
+    const detail = after.deleted ? 'Saiu dos saldos.' : shareText(after, r);
     return { to: r, id: id(r), type: 'expense' as const, title: `${who} ${verb} ${quote(after.description)}`, body: `${where} · ${detail}`, link, actor };
   });
+}
+
+/** Quanto a pessoa paga ou recebe numa despesa, em palavras. */
+function shareText(e: ExpenseDoc, id: string): string {
+  const mine = (e.payers.find(p => p.id === id)?.amount ?? 0) - (e.shares.find(s => s.id === id)?.amount ?? 0);
+  return mine < 0 ? `Sua parte: ${formatMoney(-mine, e.currency)}` : mine > 0 ? `Você tem a receber ${formatMoney(mine, e.currency)}` : 'Você está quite nesta conta.';
+}
+
+/** Despesa fora de squad esperando o aceite de quem não é amizade: pede a resposta a cada pessoa. */
+export function consentNotifs(eid: string, e: ExpenseDoc, waiting: string[], name: (id: string) => string): Notif[] {
+  return waiting.map(to => ({
+    to, id: `ask_${eid}_r${e.rev}_${to}`, type: 'expense', title: `${name(e.updatedBy)} quer dividir ${quote(e.description)} com você`,
+    body: `${shareText(e, to)} · Só entra nos saldos se você aceitar.`, link: `/despesa/${eid}`, actor: e.updatedBy,
+  }));
+}
+
+/** Alguém aceitou ou recusou: avisa quem gravou a versão da despesa. */
+export function answerNotifs(eid: string, e: ExpenseDoc, who: string, accepted: boolean, name: (id: string) => string): Notif[] {
+  return realOthers([e.updatedBy], who).map(to => ({
+    to, id: `ans_${eid}_r${e.rev}_${who}_${accepted ? 'sim' : 'nao'}`, type: 'expense',
+    title: `${name(who)} ${accepted ? 'aceitou' : 'não aceitou'} dividir ${quote(e.description)}`,
+    body: accepted ? 'Quando todo mundo aceitar, a conta entra nos saldos.' : 'A conta não entrou nos saldos. Edite para mudar a divisão ou tirar a pessoa.',
+    link: `/despesa/${eid}`, actor: who,
+  }));
 }
 
 /** Comentário novo: avisa quem está na despesa (menos quem comentou). */

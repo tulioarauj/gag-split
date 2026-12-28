@@ -9,8 +9,8 @@ export interface ReportExpense extends Pick<ExpenseInput, 'groupId' | 'descripti
   status: ExpenseStatus;
 }
 
-/** Conta nos relatórios: despesa (não pagamento), não excluída e não recusada pelo servidor. */
-export const countsAsSpending = (e: ReportExpense) => e.kind !== 'payment' && !e.deleted && e.status !== 'rejected';
+/** Conta nos relatórios: despesa (não pagamento), não excluída, não recusada e que não está esperando aceite. */
+export const countsAsSpending = (e: ReportExpense) => e.kind !== 'payment' && !e.deleted && e.status !== 'rejected' && e.status !== 'awaiting';
 
 export const myShareOf = (e: Pick<ReportExpense, 'shares'>, me: string) => e.shares.find(s => s.id === me)?.amount ?? 0;
 
