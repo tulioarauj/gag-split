@@ -56,7 +56,7 @@ export function SearchPage() {
   const fkey = JSON.stringify(filter); // o filtro é refeito a cada render: a chave estável evita refiltrar à toa
   const results = useMemo(() => mine.items.filter(e => matchesFilter(e, JSON.parse(fkey) as SearchFilter)), [mine.items, fkey]);
   const myTotal: Record<string, number> = {};
-  for (const e of results) if (e.kind !== 'payment' && e.status !== 'rejected') myTotal[e.currency] = (myTotal[e.currency] ?? 0) + myShareOf(e, uid);
+  for (const e of results) if (e.kind !== 'payment' && e.status !== 'rejected' && e.status !== 'awaiting') myTotal[e.currency] = (myTotal[e.currency] ?? 0) + myShareOf(e, uid);
 
   const groupName = (gid: string | null) => (gid ? data.groups.find(g => g.id === gid)?.name ?? data.pastGroups.find(g => g.id === gid)?.name ?? 'Squad' : 'Sem squad');
   const allGroups = [...data.groups, ...data.pastGroups];

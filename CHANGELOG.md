@@ -4,6 +4,15 @@ O GagSplit segue [versionamento semântico](https://semver.org/lang/pt-BR/): o n
 o último com correção ou ajuste que não muda o uso do app. Cada versão publicada tem a tag `release_X.Y.Z` no commit
 de merge da pull request correspondente. As versões até a 1.5.0 foram marcadas depois, a partir das PRs.
 
+## 1.8.0 · 28/12/2026
+
+- Despesa sem squad: dá para dividir com qualquer pessoa que tenha conta no GagSplit, buscando por nome, @nick ou e-mail,
+  mesmo sem amizade. Quem não é amizade recebe um aviso e precisa aceitar: até lá a conta fica "Aguardando aceite" e não
+  entra nos saldos de ninguém. Quem recusa pode mudar de ideia, e quem lançou é avisado da resposta.
+- Se uma edição muda quanto essa pessoa paga ou recebe, ela precisa aceitar de novo; até lá vale a versão anterior.
+- Início: lista "Esperando você aceitar", e as pendências com quem não é amizade agora abrem a tela para acertar.
+- Repetições sem squad continuam só entre amizades.
+
 ## 1.7.1 · 27/12/2026
 
 - "Simplificar dívidas" agora sugere sempre o menor número possível de Pix em squads com até 20 pessoas com saldo

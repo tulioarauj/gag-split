@@ -143,7 +143,7 @@ export function FriendDetailPage() {
       <header className="profile-head">
         <Avatar name={p.name} photo={p.photo} size="lg" />
         <h1>{p.name}</h1>
-        {!friend ? <p className="muted">Vocês não têm mais amizade no app. O histórico continua aqui.</p> : null}
+        {!friend ? <p className="muted">Vocês não têm amizade no app. As contas em comum aparecem aqui.</p> : null}
       </header>
       <section className="card card--hero">
         {Object.keys(bal).length ? Object.entries(bal).map(([c, v]) => (

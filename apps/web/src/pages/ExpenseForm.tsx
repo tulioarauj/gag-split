@@ -14,7 +14,8 @@ import { callError } from '../lib/groups';
 import { useSession } from '../state/session';
 import { useData, type Group } from '../state/data';
 import { useLiveDoc } from '../state/live';
-import { Button, Field, Spinner, TextInput, EmptyState } from '../components/ui';
+import { usePeopleSearch } from '../state/peopleSearch';
+import { Avatar, Button, Field, Spinner, TextInput, EmptyState } from '../components/ui';
 import { AmountBox, MoneyInput, PeoplePicker, money, type PersonOpt } from '../components/finance';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toasts';
@@ -48,7 +49,7 @@ export function ExpenseFormPage() {
 
 /** Sem contexto: escolher o squad ou "sem squad". */
 function PickContext() {
-  const { groups, friends } = useData();
+  const { groups } = useData();
   const nav = useNavigate();
   const active = groups.filter(g => g.status === 'active');
   return (
@@ -62,14 +63,11 @@ function PickContext() {
             <Icon name="chevron" className="list-item__chev" />
           </button>
         ))}
-        <button className="list-item" onClick={() => nav('/lancar?sem=squad')} disabled={!friends.length}>
-          <Icon name="users" /><span className="list-item__label">Sem squad<small>{friends.length ? 'Só entre você e suas amizades' : 'Adicione alguém para usar'}</small></span>
+        <button className="list-item" onClick={() => nav('/lancar?sem=squad')}>
+          <Icon name="users" /><span className="list-item__label">Sem squad<small>Com suas amizades ou qualquer pessoa do GagSplit</small></span>
           <Icon name="chevron" className="list-item__chev" />
         </button>
       </div>
-      {!active.length && !friends.length ? (
-        <p className="muted center">Crie um squad ou adicione uma amizade para começar.</p>
-      ) : null}
     </div>
   );
 }
@@ -83,17 +81,19 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
   const toast = useToast();
   const uid = user!.uid;
 
+  // Quem não é amizade, escolhido pela busca (só fora de squad): precisa aceitar a conta
+  const [guests, setGuests] = useState<PersonOpt[]>([]);
   // Quem pode participar
   const pool: PersonOpt[] = useMemo(() => {
     const ids = group
       ? [...new Set([...activeMemberIds(group), ...(existing?.involved ?? [])])].filter(x => group.members[x])
-      : [...new Set([uid, ...data.friends.map(f => f.id), ...(existing?.involved ?? [])])];
+      : [...new Set([uid, ...data.friends.map(f => f.id), ...(existing?.involved ?? []), ...guests.map(x => x.id)])];
     const opts = ids.map(id => {
-      const p = data.person(id);
+      const p = guests.find(x => x.id === id) ?? data.person(id);
       return { id, name: id === uid ? 'Você' : p.name, photo: p.photo, ghost: p.ghost };
     });
     return opts.sort((a, b) => (a.id === uid ? -1 : b.id === uid ? 1 : a.name.localeCompare(b.name, 'pt-BR')));
-  }, [group, existing, data, uid]);
+  }, [group, existing, data, uid, guests]);
 
   const e = existing;
   const [description, setDescription] = useState(e?.description ?? '');
@@ -150,6 +150,15 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
     : total > 0 ? [{ id: payer, amount: total }] : [];
   const paidSum = payers.reduce((a, p) => a + p.amount, 0);
 
+  // Quem está na conta e não é amizade: precisa aceitar antes de ela entrar nos saldos
+  const inBill = new Set([...payers.map(p => p.id), ...(preview?.ok ? preview.shares.map(s => s.id) : mode === 'items' ? items.flatMap(i => i.ids) : ordered.map(p => p.id))]);
+  const strangers = group ? [] : pool.filter(p => p.id !== uid && inBill.has(p.id) && !data.friends.some(f => f.id === p.id));
+
+  function addGuest(p: PersonOpt) {
+    if (!pool.some(x => x.id === p.id)) setGuests(g => [...g, p]);
+    setSelected(s => (s.includes(p.id) ? s : [...s, p.id]));
+  }
+
   const count = times.trim() ? Number(times) : null;
   const rule: RecurrenceRule | null = freq ? { freq, count, amountMode: count ? amountMode : 'each' } : null;
 
@@ -163,6 +172,7 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
       ...(category ? { category } : {}),
     };
     if (changedMeanwhile) { setErr(''); document.getElementById('conflict')?.focus(); return; }
+    if (rule && !e && strangers.length) { setErr('Para repetir uma conta sem squad, todo mundo nela precisa ser sua amizade.'); return; }
     if (rule && !e) {
       const first = buildInstallment(draft, rule, 0);
       if (!first.ok) { setErr(first.error); return; }
@@ -177,7 +187,7 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
     }
     const r = saveExpense(user!, draft, e);
     if (!r.ok) { setErr(r.error); return; }
-    toast(e ? 'Despesa atualizada.' : 'Conta lançada! Serviu. 💅', 'success');
+    toast(e ? 'Despesa atualizada.' : strangers.length ? `Conta lançada! Agora falta ${strangers.map(p => p.name.split(' ')[0]).join(', ')} aceitar.` : 'Conta lançada! Serviu. 💅', 'success');
     nav(group ? `/squads/${group.id}` : `/despesa/${r.id}`, { replace: true });
   }
 
@@ -222,6 +232,8 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
           </div>
         </div>
       </div>
+
+      {!group ? <GuestSearch uid={uid} inBill={id => selected.includes(id)} onAdd={addGuest} /> : null}
 
       <section className="card stack" aria-labelledby="h-pay">
         <div className="row"><h2 id="h-pay" className="grow" style={{ fontSize: 17 }}>Quem pagou</h2>
@@ -291,6 +303,13 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
             </div>
           ) : <p className="field__error" role="alert">{preview.error}</p>
         ) : null}
+        {strangers.length ? (
+          <p className="field__hint" style={{ margin: 0 }} aria-live="polite">
+            {strangers.map(p => p.name).join(', ')} {strangers.length > 1 ? 'não estão nas suas amizades' : 'não está nas suas amizades'}{e
+              ? ': quem entrar agora, ou tiver o valor alterado, precisa aceitar antes de a mudança valer nos saldos.'
+              : `${strangers.length > 1 ? ' e precisam' : ' e precisa'} aceitar a conta antes de ela entrar nos saldos.`}
+          </p>
+        ) : null}
       </section>
 
       {!e ? (
@@ -344,6 +363,36 @@ function ExpenseForm({ group, existing, friend }: { group: Group | null; existin
       <Button type="submit" variant="primary" busy={busy}>{e ? 'Salvar alterações' : rule ? 'Criar repetição' : 'Lançar uma conta'}</Button>
       <Button variant="ghost" onClick={() => nav(-1)}>Cancelar</Button>
     </form>
+  );
+}
+
+/** Fora de squad: buscar qualquer pessoa com conta no GagSplit para pôr na conta. */
+function GuestSearch({ uid, inBill, onAdd }: { uid: string; inBill: (id: string) => boolean; onAdd: (p: PersonOpt) => void }) {
+  const [q, setQ] = useState('');
+  const { hits, searching, err } = usePeopleSearch(q, uid);
+  return (
+    <section className="card stack" aria-labelledby="h-guest">
+      <h2 id="h-guest" style={{ fontSize: 17 }}>Com quem</h2>
+      <div className="search-box">
+        <Icon name="search" />
+        <input type="search" className="input" value={q} onChange={x => setQ(x.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          onKeyDown={x => { if (x.key === 'Enter') x.preventDefault(); }}
+          placeholder="Nome, @nick ou e-mail" aria-label="Buscar pessoas com conta por nome, @nick ou e-mail" aria-describedby="h-guest-hint" />
+      </div>
+      <p id="h-guest-hint" className="field__hint" style={{ margin: 0 }}>Dá para dividir com qualquer pessoa do GagSplit. Quem não é sua amizade só precisa aceitar a conta.</p>
+      {err ? <p className="field__error" role="alert">{err}</p> : null}
+      {searching && !hits ? <Spinner label="Buscando" /> : hits?.length ? (
+        <div className="card card--flush" aria-live="polite">
+          {hits.map(h => (
+            <button type="button" key={h.uid} className="list-item" disabled={inBill(h.uid)} onClick={() => { onAdd({ id: h.uid, name: h.name, photo: h.photo }); setQ(''); }}>
+              <Avatar name={h.name} photo={h.photo} />
+              <span className="list-item__label">{h.name}{h.nick ? <small>@{h.nick}</small> : null}</span>
+              {inBill(h.uid) ? <small className="muted">já está na conta</small> : <Icon name="plus" />}
+            </button>
+          ))}
+        </div>
+      ) : hits ? <p className="muted" aria-live="polite">Ninguém encontrado. Quem desligou a busca por nome só aparece pelo e-mail exato.</p> : null}
+    </section>
   );
 }
 

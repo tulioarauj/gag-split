@@ -56,6 +56,8 @@ async function validate(me: string, t: ExpenseTemplate, rule: RecurrenceRule) {
   }
   const allowed = await allowedFor(me, t.groupId ?? null, involved);
   const b = buildInstallment(t, rule, 0);
+  // Cada parcela precisaria de um aceite novo: repetição fora de squad fica só entre amizades
+  if (!t.groupId && involved.some(id => !allowed.has(id))) throw new HttpsError('invalid-argument', 'Para repetir uma conta sem squad, todo mundo nela precisa ser sua amizade.');
   const v = b.ok ? validateExpense(b.value, allowed) : b;
   if (!v.ok) throw new HttpsError('invalid-argument', v.error);
   return involved;

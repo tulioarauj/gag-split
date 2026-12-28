@@ -9,7 +9,7 @@ export interface Table { header: string[]; rows: Cell[][] }
 
 export const toUnits = (minor: number, currency: string) => minor / 10 ** minorUnits(currency);
 
-const STATUS: Record<string, string> = { posted: 'Lançada', pending: 'Enviando', rejected: 'Recusada' };
+const STATUS: Record<string, string> = { posted: 'Lançada', pending: 'Enviando', awaiting: 'Aguardando aceite', rejected: 'Recusada' };
 
 export function expensesTable(items: ReportExpense[],
   me: string, nameOf: (id: string) => string, groupName: (gid: string | null) => string): Table {

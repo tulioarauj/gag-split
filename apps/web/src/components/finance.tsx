@@ -107,12 +107,13 @@ export function BalanceRow({ name, photo, byCurrency, onClick, sub }: { name: st
   );
 }
 
-export type SyncState = 'local' | 'pending' | 'posted' | 'rejected' | 'deleted';
+export type SyncState = 'local' | 'pending' | 'awaiting' | 'posted' | 'rejected' | 'deleted';
 
 export function syncStateOf(e: { local: boolean; status: string; deleted: boolean }): SyncState {
   if (e.local) return 'local';
   if (e.status === 'rejected') return 'rejected';
   if (e.status === 'pending') return 'pending';
+  if (e.status === 'awaiting') return 'awaiting';
   return e.deleted ? 'deleted' : 'posted';
 }
 
@@ -122,6 +123,7 @@ export function SyncBadge({ state }: { state: SyncState }) {
   const map: Record<Exclude<SyncState, 'posted'>, [string, string]> = {
     local: ['pill--offline', 'No aparelho'],
     pending: ['pill--pending', 'Conferindo…'],
+    awaiting: ['pill--pending', 'Aguardando aceite'],
     rejected: ['pill--danger', 'Recusada'],
     deleted: ['', 'Excluída'],
   };
